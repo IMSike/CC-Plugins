@@ -79,6 +79,7 @@ export const DEFAULT_SETTINGS: BandSettings = {
     tokens: true,
     crew: true,
     find: true,
+    notes: true,
   },
   animate: { glints: true, shuttle: true, spinner: true },
   frameColor: THEME_FRAME,
@@ -117,7 +118,7 @@ export const DEFAULT_SETTINGS: BandSettings = {
 // writes reads its key in the file itself; its first value and shape are
 // these. Change the shape when HeldSettings' fields change.
 export const HELD_SETTINGS: HeldSettings = { value: DEFAULT_SETTINGS, unsaved: null, unreadable: null }
-export const SETTINGS_SHAPE = 'settings-16'
+export const SETTINGS_SHAPE = 'settings-17'
 
 // The settings pane's rows, in order, with their labels.
 export const SHOW_LABELS: readonly (readonly [Exclude<keyof BandSettings['show'], BottomFact>, string])[] = [
@@ -131,6 +132,7 @@ export const SHOW_LABELS: readonly (readonly [Exclude<keyof BandSettings['show']
   ['countdowns', 'Comptes à rebours'],
   ['crew', 'Sous-agents et tâches'],
   ['find', 'Loupe de recherche'],
+  ['notes', 'Icône des notes'],
 ]
 
 export const BOTTOM_LABELS: Record<BottomFact, string> = {

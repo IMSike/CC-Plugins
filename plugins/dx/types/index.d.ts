@@ -121,8 +121,9 @@ export type BandSettings = {
     total: boolean
     tokens: boolean
     crew: boolean
-    // The magnifier that shows the search in the panel, in the top border.
+    // The top border's icons that show the search and the notes in the panel.
     find: boolean
+    notes: boolean
   }
   animate: { glints: boolean; shuttle: boolean; spinner: boolean }
   // `warning` (the theme's) or `#rrggbb`; the glints lighten its hex.

@@ -337,7 +337,7 @@ export function registerStatusline(on: On): void {
     const separator = model !== '' && shownEffort !== undefined
     const left = `╭─ ✻ ${model}${separator ? ' ─ ' : ''}${meter}${effortText} `
     const branch = !show.branch || status.branch === undefined ? '' : ` ⎇ ${status.branch}`
-    const ending = ` ─ ${show.find ? `${options.findIcon}  ` : ''}${options.notesIcon}  ${options.settingsIcon}  ─╮`
+    const ending = ` ─ ${show.find ? `${options.findIcon}  ` : ''}${show.notes ? `${options.notesIcon}  ` : ''}${options.settingsIcon}  ─╮`
     const pathRoom = show.cwd ? Math.max(0, width - cellWidth(left) - cellWidth(branch) - cellWidth(ending) - 2) : 0
     const path = truncateStart(status.cwd, pathRoom)
     const right = `${path === '' ? '' : ' '}${path}${branch}${ending}`
@@ -495,8 +495,8 @@ export function registerStatusline(on: On): void {
             {piece('frame-top', top, 0, 1)}
             {show.find && topIcon('find', options.findIcon, () => toggleFind($))}
             {show.find && <Text>{' '}</Text>}
-            {topIcon('notes', options.notesIcon, () => toggleNotes($))}
-            <Text>{' '}</Text>
+            {show.notes && topIcon('notes', options.notesIcon, () => toggleNotes($))}
+            {show.notes && <Text>{' '}</Text>}
             {topIcon('settings', options.settingsIcon, () => toggleSettings($))}
             {piece('frame-tr', [{ text: ' ─╮', color: frame, frame: true }], width - 3, 1)}
           </Box>

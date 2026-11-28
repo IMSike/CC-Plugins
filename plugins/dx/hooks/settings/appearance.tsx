@@ -97,8 +97,9 @@ export function appearanceSections(blocks: SettingsBlocks, value: BandSettings):
       <Text key="heat-hint" dimColor>Dans le dégradé de chaleur : jaune à mi-chemin du seuil orange.</Text>,
     ]),
     section('icons', 'Icônes', [
-      ...icons('find-icon', 'Recherche', FIND_ICONS, value.findIcon, (current, findIcon) => ({ ...current, findIcon })),
-      ...icons('notes-icon', 'Notes', NOTES_ICONS, value.notesIcon, (current, notesIcon) => ({ ...current, notesIcon })),
+      // An icon the band leaves out has no glyph to choose.
+      ...(value.show.find ? icons('find-icon', 'Recherche', FIND_ICONS, value.findIcon, (current, findIcon) => ({ ...current, findIcon })) : []),
+      ...(value.show.notes ? icons('notes-icon', 'Notes', NOTES_ICONS, value.notesIcon, (current, notesIcon) => ({ ...current, notesIcon })) : []),
       ...icons('settings-icon', 'Réglages', SETTINGS_ICONS, value.settingsIcon, (current, settingsIcon) => ({ ...current, settingsIcon })),
       ...icons('monitor-icon', 'Moniteurs', MONITOR_ICONS, value.monitorIcon, (current, monitorIcon) => ({ ...current, monitorIcon })),
     ]),

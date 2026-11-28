@@ -326,16 +326,17 @@ test('the search icon shows the search in the panel, and closes it', async ($, o
   await ui.unmount()
 })
 
-test('the search icon is left out of the top border when the settings hide it', async ($, on) => {
+test('the search and notes icons are left out of the top border when the settings hide them', async ($, on) => {
   mock.clock(on, { now: NOW })
-  engine(on, { stored: { settings: { show: { find: false } } } })
+  engine(on, { stored: { settings: { show: { find: false, notes: false } } } })
   shell(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
   const ui = await $.ui.mount(BAND)
   const drawn = (await ui.drawn()) as Drawn
   expect(rowOf(drawn, 'find')).toBeUndefined()
-  expect(rowOf(drawn, 'notes')).toBeDefined()
+  expect(rowOf(drawn, 'notes')).toBeUndefined()
+  expect(rowOf(drawn, 'settings')).toBeDefined()
   // The border still as wide as the band.
   const top = (rowOf(drawn, 'frame-top')?.children ?? []).filter((child): child is Drawn => typeof child !== 'string')
   expect(top.reduce((sum, child) => sum + cellsOf(child), 0)).toBe(BAND.props.bodyColumns)

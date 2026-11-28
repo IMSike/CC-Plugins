@@ -767,7 +767,7 @@ function leaveState(on: On, left: Record<string, unknown>): void {
 
 // What dx's state holds of the settings: as this session holds them.
 function leftSettings(value: Record<string, unknown>, warnings: Record<string, unknown> = {}) {
-  return { shape: 'settings-16', value: { value: { ...DEFAULT_SETTINGS, ...value }, unsaved: null, unreadable: null, ...warnings } }
+  return { shape: 'settings-17', value: { value: { ...DEFAULT_SETTINGS, ...value }, unsaved: null, unreadable: null, ...warnings } }
 }
 
 // dx's code loaded anew, after an update that changed the settings' shape: an
@@ -1303,5 +1303,18 @@ test("the search icon's glyph is offered with the other icons'", async ($, on) =
   const pane = await showSettings($)
   expect(await pane.find({ type: 'Text', text: 'Recherche' })).toBeDefined()
   expect(await pane.find({ type: 'Text', text: 'Moniteurs' })).toBeDefined()
+  await pane.unmount()
+})
+
+test('an icon the band leaves out has no glyph to choose', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  engine(on, { stored: { settings: { show: { find: false, notes: false } } } })
+  shell(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const pane = await showSettings($)
+  expect(await pane.find({ type: 'Text', text: 'Recherche' })).toBeUndefined()
+  expect(await pane.find({ type: 'Text', text: 'Notes' })).toBeUndefined()
+  expect(await pane.find({ type: 'Text', text: 'Réglages' })).toBeDefined()
   await pane.unmount()
 })
