@@ -57,17 +57,6 @@ export function duration(seconds: number, day: DayUnit): string {
   return `${minutes}m`
 }
 
-// A turn's duration, to the second under an hour: `0m42`, `1m04`, `1h05`.
-export function turnDuration(ms: number): string {
-  const total = Math.max(0, Math.floor(ms / 1000))
-  const hours = Math.floor(total / 3600)
-  const minutes = Math.floor((total % 3600) / 60)
-  const seconds = total % 60
-
-  if (hours > 0) return `${hours}h${String(minutes).padStart(2, '0')}`
-  return `${minutes}m${String(seconds).padStart(2, '0')}`
-}
-
 // Time left until `resetsAt` (ISO 8601), as a duration with `day` days.
 export function countdown(resetsAt: string, nowMs: number, day: DayUnit): string {
   const target = Date.parse(resetsAt)

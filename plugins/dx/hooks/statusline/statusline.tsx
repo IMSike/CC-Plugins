@@ -8,7 +8,7 @@ import { seeFullscreen } from '../rdp/rdp'
 import { toggleSettings } from '../settings/settings'
 import { cellWidth } from '../shared/cell-width'
 import { crewItems, crewLabel, crewWidth, isWorking, SPIN_MS, SPINNER } from '../shared/crew'
-import { clockTime, errorText } from '../shared/format'
+import { clockTime, elapsed, errorText } from '../shared/format'
 import { dayUnitOf, DIM_TEXT, HEAT, HELD_SETTINGS, SETTINGS_SHAPE, SPEED_FACTORS, THEME_FRAME, THEME_FRAME_HEX, thresholdsOf } from '../shared/options'
 import { everyRefresh } from '../shared/pace'
 import { homeFolder } from '../shared/system'
@@ -23,7 +23,6 @@ import {
   paceOf,
   shortenPath,
   truncateStart,
-  turnDuration,
 } from './format'
 import type { FrameProps, FrameRun } from './frame'
 import type { GaugeProps } from './gauge'
@@ -347,7 +346,7 @@ export function registerStatusline(on: On): void {
     // Read while the turn runs: a tick redraws its duration.
     if (show.duration && last !== null && last.endedAt === undefined) await read($, tick)
     const factOf: Record<BottomFact, string | undefined> = {
-      duration: !show.duration || last === null ? undefined : `durée ${turnDuration(last.durationMs ?? now - last.startedAt)}`,
+      duration: !show.duration || last === null ? undefined : `durée ${elapsed(last.durationMs ?? now - last.startedAt)}`,
       end: !show.end || last?.endedAt === undefined ? undefined : `fin ${clockTime(last.endedAt)}`,
       total: show.total ? `total ${duration((now - status.startedAt) / 1000, day)}` : undefined,
       tokens: show.tokens && status.contextTokens !== undefined

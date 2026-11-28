@@ -11,17 +11,9 @@ import {
   paceOf,
   shortenPath,
   truncateStart,
-  turnDuration,
 } from './format'
 
 const NOW = Date.parse('2026-10-25T10:00:00Z')
-
-test('a turn lasts to the second under an hour, to the minute past it', () => {
-  expect(turnDuration(0)).toBe('0m00')
-  expect(turnDuration(42_900)).toBe('0m42')
-  expect(turnDuration(64_000)).toBe('1m04')
-  expect(turnDuration(3_900_000)).toBe('1h05')
-})
 
 test('the pace is the share of the window gone', () => {
   // 5-hour window resetting in 3 hours: 2 hours gone.
