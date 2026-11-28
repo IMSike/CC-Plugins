@@ -5,7 +5,7 @@ import type { Activity, PanelView, Task, TaskView } from '../../types'
 import { heldSettings } from '../settings/settings'
 import { cellWidth } from '../shared/cell-width'
 import { iconGap, ROBOT, TERMINAL } from '../shared/crew'
-import { errorText } from '../shared/format'
+import { elapsed, errorText } from '../shared/format'
 import { closePanel, isShowing, PANEL, panelView, showPanel, TITLES } from '../shared/panes'
 import { everyRefresh } from '../shared/pace'
 import { pressBoard } from '../shared/presses'
@@ -38,11 +38,12 @@ import type { ProcessTree } from './tasks'
 // The agents and the tasks followed, drawn on the band's bottom border. The
 // band (../statusline) declares its own atom, as the engine's scan of state
 // writes reads its key in the file itself, with this shape.
-export const ACTIVITY_SHAPE = 'activity-3'
+export const ACTIVITY_SHAPE = 'activity-4'
 const activity = atom({ plugin: 'dx', key: 'activity' } as const, { agents: [], tasks: [] } as Activity, { shape: ACTIVITY_SHAPE })
 
-// The task shown in the terminal pane, its output read every PANE_MS.
-const taskView = atom({ plugin: 'dx', key: 'taskView' } as const, null as TaskView | null, { shape: 'task-view-3' })
+// The task shown in the terminal pane, its output read and its running time
+// counted every PANE_MS.
+const taskView = atom({ plugin: 'dx', key: 'taskView' } as const, null as TaskView | null, { shape: 'task-view-4' })
 const PANE_MS = 1000
 const PANE_LINES = 200
 // How much of its output's end is read: room for PANE_LINES lines of a few
@@ -206,7 +207,16 @@ async function paneOutput($: EngineInterface, view: TaskView): Promise<Pick<Task
   return { output: found.path, lines: await outputLines($, found.path), isFolderMissing }
 }
 
-// Reads the shown task's output, while the panel shows it.
+// How long the shown task has run, as its terminal writes it.
+function runningTime(view: Pick<TaskView, 'startedAt' | 'countedAt' | 'hasEnded'>): string {
+  const time = elapsed(view.countedAt - view.startedAt)
+  return view.hasEnded === true ? `terminé après ${time}` : `actif depuis ${time}`
+}
+
+// Reads the shown task's output, and counts its running time, while the
+// panel shows it: the view written again only when what it draws changes,
+// each second under an hour, each minute past it. Once the task is no
+// longer followed, the count stops where it was.
 async function refreshPane($: EngineInterface): Promise<void> {
   const view = await read($, taskView)
   if (view === null) return
@@ -214,10 +224,13 @@ async function refreshPane($: EngineInterface): Promise<void> {
     await update($, taskView, () => null)
     return
   }
-  const shown = await paneOutput($, view)
+  const hasEnded = view.hasEnded === true || !(await read($, activity)).tasks.some(task => task.id === view.id)
+  const counted = { countedAt: hasEnded ? view.countedAt : await $.clock.now(), hasEnded }
+  const shown = { ...(await paneOutput($, view)), ...counted }
   if (
     shown.output !== view.output ||
     shown.isFolderMissing !== view.isFolderMissing ||
+    runningTime({ ...view, ...shown }) !== runningTime(view) ||
     JSON.stringify(shown.lines) !== JSON.stringify(view.lines)
   ) {
     await update($, taskView, value => (value?.id !== view.id ? value : { ...value, ...shown }))
@@ -236,7 +249,7 @@ async function followTask($: EngineInterface, id: string, kind: Task['kind'], co
   await update($, activity, value =>
     value.tasks.some(task => task.id === id)
       ? value
-      : { ...value, tasks: [...value.tasks, { id, kind, command, output, session, step: 0, dueAt: due }] },
+      : { ...value, tasks: [...value.tasks, { id, kind, command, startedAt: now, output, session, step: 0, dueAt: due }] },
   )
 }
 
@@ -337,7 +350,10 @@ async function tick($: EngineInterface): Promise<void> {
 
 // Called by ../register once the session has started: nothing followed yet,
 // then its clocks. A tick that fails (the state refused a moment) is left to
-// the next one, never thrown at the clock.
+// the next one, never thrown at the clock. A terminal still shown (dx
+// reloaded) is closed once the clocks run: its task, no longer followed,
+// would read as ended. The pane's refresh then forgets it; a failure to tell
+// or to close leaves it shown, never fails the start.
 export async function startActivity($: EngineInterface): Promise<void> {
   ended.clear()
   outputSizes.clear()
@@ -347,6 +363,7 @@ export async function startActivity($: EngineInterface): Promise<void> {
   $.clock.every(PANE_MS, () => {
     refreshPane($).catch(() => undefined)
   })
+  if (await isShowing($, 'task').catch(() => false)) await closePanel($)
 }
 
 // Shows a task's terminal in the panel, its output read first: the pane never
@@ -362,7 +379,15 @@ export async function showTask($: EngineInterface, id: string, toggle = true): P
   const task = (await read($, activity)).tasks.find(one => one.id === id)
   if (task === undefined) return
   looked = undefined
-  const view: TaskView = { id, command: task.command, session: task.session, output: task.output, lines: null }
+  const view: TaskView = {
+    id,
+    command: task.command,
+    startedAt: task.startedAt,
+    countedAt: await $.clock.now(),
+    session: task.session,
+    output: task.output,
+    lines: null,
+  }
   const withOutput = { ...view, ...(await paneOutput($, view)) }
   await update($, taskView, () => withOutput)
   await showPanel($, 'task')
@@ -546,6 +571,11 @@ export function registerActivity(on: On): void {
     // Under the tabs, their margin and the rule.
     const room = Math.max(1, e.props.scroll.bodyRows - commandRows - rows - 1)
     const lines = (view.lines ?? []).slice(-room)
+    // The rule carries the running time, when the pane is wide enough for it
+    // and a cell of the rule on each side.
+    const time = ` ${runningTime(view)} `
+    const timeWidth = cellWidth(time)
+    const rule = timeWidth + 2 <= columns ? `─${time}${'─'.repeat(columns - 1 - timeWidth)}` : '─'.repeat(columns)
 
     // Nothing is awaited from here on: the tabs drawn replace the last ones.
     keepTaskTabs(actions)
@@ -553,7 +583,7 @@ export function registerActivity(on: On): void {
       <Box flexDirection="column">
         {tabs}
         <Text wrap="wrap"><Text color="claude" bold>$ </Text><Text bold>{view.command}</Text></Text>
-        <Text dimColor>{'─'.repeat(columns)}</Text>
+        <Text dimColor>{rule}</Text>
         {view.lines === null && (
           <Text dimColor>
             {view.isFolderMissing === true

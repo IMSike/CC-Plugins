@@ -28,6 +28,80 @@ test("a background shell's icon opens its command and output, and closes them", 
   await ui.unmount()
 })
 
+// The rule under the command tells how long the task has run, counted while
+// the pane shows it, and stops counting once the task has ended.
+test("a shell's terminal tells how long it has run, then that it ended", async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  engine(on, { files: OUTPUT })
+  shell(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'Bash', command: 'npm run dev', run_in_background: true })
+
+  const ui = await $.ui.mount(BAND)
+  await click(ui, 'crew-b1')
+  await ui.unmount()
+  const rule = async (bodyColumns: number = PANE.props.bodyColumns) => {
+    const pane = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns } })
+    const text = (await pane.find({ type: 'Text', text: /^─+( .* ─+)?$/ }))?.text
+    await pane.unmount()
+    return text
+  }
+  expect(await rule()).toMatch(/^─ actif depuis 0m00 ─+$/)
+  // Too narrow for it, the rule alone.
+  expect(await rule(15)).toBe('─'.repeat(15))
+
+  await clock.advance(5000)
+  expect(await rule()).toMatch(/^─ actif depuis 0m05 ─+$/)
+
+  await $.tool.call({ tool: 'TaskStop', task_id: 'b1' })
+  await clock.advance(5000)
+  expect(await rule()).toMatch(/^─ terminé après 0m05 ─+$/)
+})
+
+// dx reloaded follows no task any more: the terminal shown is closed, never
+// left to say its task ended.
+test('a terminal shown as dx starts again is closed', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  engine(on, { files: OUTPUT })
+  const panes = shell(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'Bash', command: 'npm run dev', run_in_background: true })
+
+  const ui = await $.ui.mount(BAND)
+  await click(ui, 'crew-b1')
+  await ui.unmount()
+  expect(panes).toEqual(['dx-panel'])
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  expect(panes).toEqual([])
+})
+
+// What the panel shows unreadable as dx starts again: the terminal is left
+// shown, and the activity's start does not fail for it.
+test("a panel that cannot be read as dx starts again leaves the activity's start whole", async ($, on) => {
+  mock.clock(on, { now: NOW })
+  engine(on, { files: OUTPUT })
+  const panes = shell(on)
+  const logged: string[] = []
+  on('ui.log', (_, e) => {
+    logged.push(e.text)
+
+    return { value: undefined }
+  })
+  let isPanelRefused = false
+  on('state.get', { plugin: 'dx', key: 'panel' }, (_, e, next) => (isPanelRefused ? { deny: 'refused' } : next(e)))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'Bash', command: 'npm run dev', run_in_background: true })
+  const ui = await $.ui.mount(BAND)
+  await click(ui, 'crew-b1')
+  await ui.unmount()
+
+  isPanelRefused = true
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  expect(panes).toEqual(['dx-panel'])
+  expect(logged.some(text => /^dx : démarrage échoué, activité /.test(text))).toBe(false)
+})
+
 // A `/clear` goes on under a new session id: a task started after it writes
 // to that session's folder, not to the one found before.
 test("a task started after a /clear shows its output, from the new session's folder", async ($, on) => {

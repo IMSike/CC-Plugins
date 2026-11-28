@@ -50,6 +50,9 @@ export type Task = {
   // The command it runs: shown on its tab and in its terminal, and matched to
   // find its process.
   command: string
+  // When the call that started it returned, in `$.clock.now()` milliseconds:
+  // its terminal tells how long it has been running.
+  startedAt: number
   // Its shell's process, once found.
   pid?: number
   // The agent CLI found running under it.
@@ -73,13 +76,20 @@ export type Activity = {
   tasks: Task[]
 }
 
-// The task shown in dx's terminal pane: its command, its session and output
-// file as the task has them, the last lines of its output; `lines` null while
-// its file is not found, `isFolderMissing` true when the temporary folder
-// Claude Code writes it under is not found, or cannot be read, either.
+// The task shown in dx's terminal pane: its command, how long it has run, its
+// session and output file as the task has them, the last lines of its output;
+// `lines` null while its file is not found, `isFolderMissing` true when the
+// temporary folder Claude Code writes it under is not found, or cannot be
+// read, either.
 export type TaskView = {
   id: string
   command: string
+  // When the task started, and `$.clock.now()` when the pane last counted
+  // from it: a new value each time the duration drawn changes, so the pane is
+  // redrawn. Counted no more once the task has ended (`hasEnded`).
+  startedAt: number
+  countedAt: number
+  hasEnded?: boolean
   session?: string
   output?: string
   lines: string[] | null

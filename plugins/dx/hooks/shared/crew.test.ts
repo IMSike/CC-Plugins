@@ -4,7 +4,7 @@ import type { Activity, Task } from '../../types'
 import { CURSOR_GREY, crewItems, crewLabel, crewWidth, iconGap, MONITOR, ROBOT, SPINNER, TERMINAL } from './crew'
 import { DEFAULT_SETTINGS, MONITOR_ICONS, NOTES_ICONS, SETTINGS_ICONS } from './options'
 
-const task = (id: string, kind: Task['kind'], agent?: Task['agent']): Task => ({ id, kind, command: id, agent, step: 0, dueAt: 0 })
+const task = (id: string, kind: Task['kind'], agent?: Task['agent']): Task => ({ id, kind, command: id, startedAt: 0, agent, step: 0, dueAt: 0 })
 // The icons of a kind shown before a count, a monitor's glyph: the defaults.
 const MAX_ICONS = DEFAULT_SETTINGS.maxTaskIcons
 const items = (crew: Activity) => crewItems(crew, MAX_ICONS, MAX_ICONS, MONITOR)

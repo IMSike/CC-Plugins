@@ -16,8 +16,8 @@ export function dayTime(ms: number): string {
   return `${String(date.getDate()).padStart(2, '0')}/${String(date.getMonth() + 1).padStart(2, '0')} ${clockTime(ms)}`
 }
 
-// An elapsed time (a turn's), to the second under an hour: `0m42`, `1m04`,
-// `1h05`.
+// An elapsed time (a turn's, a background task's), to the second under an
+// hour: `0m42`, `1m04`, `1h05`.
 export function elapsed(ms: number): string {
   const total = Math.max(0, Math.floor(ms / 1000))
   const hours = Math.floor(total / 3600)
