@@ -1,13 +1,14 @@
 import type { EngineInterface, Register } from 'claude-code'
 
 import { registerActivity, startActivity } from './activity/activity'
+import { endFindTurn, registerFind, startFind } from './find/find'
 import { registerNotes, startNotes, startNotesTurn } from './notes/notes'
-import { registerPaths, startPaths, startPathsTurn } from './paths/paths'
+import { startPaths, startPathsTurn } from './paths/paths'
 import { registerRdp, startRdp } from './rdp/rdp'
 import { registerSettings, startSettings, startSettingsTurn } from './settings/settings'
 import { errorText } from './shared/format'
 import { forgetSystemFolder, systemFolder } from './shared/system'
-import { registerStatusline, startStatusline, startStatuslineTurn } from './statusline/statusline'
+import { endStatuslineTurn, registerStatusline, startStatusline, startStatuslineTurn } from './statusline/statusline'
 
 // Waits for one feature's start: one that fails never keeps another from
 // starting, and the debug log says which and why.
@@ -17,15 +18,16 @@ async function started($: EngineInterface, feature: string, start: Promise<void>
 
 // One hooks module per plugin: each feature of dx registers its own hooks here.
 // The engine takes one hook per event without a matcher in the whole plugin:
-// `session.start` and `turn.start` are registered here, calling each feature's
-// start function.
+// `session.start`, `turn.start` and `turn.complete` are registered here,
+// calling each feature's function for it.
 export const register: Register = on => {
   registerStatusline(on)
   registerActivity(on)
   registerSettings(on)
   registerNotes(on)
   registerRdp(on)
-  registerPaths(on)
+  // The search draws the replies, with the links the clickable paths make.
+  registerFind(on)
 
   on('session.start', async ($, e, next) => {
     // Started even when the start beneath dx fails: otherwise the band, the
@@ -45,7 +47,7 @@ export const register: Register = on => {
       // found, and would otherwise leave them out until a feature asks for it.
       // The clickable paths read the environment alone to start, their
       // setting read as a reply is drawn, and look for herdr's plugin without
-      // the start waiting for it.
+      // the start waiting for it. The search registers its command.
       forgetSystemFolder()
       void systemFolder($)
       await Promise.all([
@@ -55,6 +57,7 @@ export const register: Register = on => {
         started($, 'activité', startActivity($)),
         started($, 'bandeau', startStatusline($)),
         started($, 'chemins', startPaths($)),
+        started($, 'recherche', startFind($)),
       ])
     }
   })
@@ -69,6 +72,14 @@ export const register: Register = on => {
       started($, 'notes, tour', startNotesTurn($, e)),
       started($, 'chemins, tour', startPathsTurn($, e)),
     ])
+
+    return result
+  })
+
+  on('turn.complete', async ($, e, next) => {
+    const result = await next(e)
+    // The band stops timing the turn; the search reads the conversation again.
+    await Promise.all([started($, 'bandeau, fin de tour', endStatuslineTurn($, e)), started($, 'recherche, fin de tour', endFindTurn($, e))])
 
     return result
   })

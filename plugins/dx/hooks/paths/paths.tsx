@@ -1,9 +1,10 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, On, TurnStartInput } from 'claude-code'
+import type { EngineInterface, TurnStartInput } from 'claude-code'
 
 import type { PathsFound } from '../../types'
 import { heldSettings, userConfigFolder } from '../settings/settings'
 import { errorText } from '../shared/format'
+import { isDrawnWhole } from '../shared/reply'
 import { envValues, homeFolder, isWindows, systemFolder } from '../shared/system'
 import { absolutePath } from '../shared/windows-path'
 import { isLinksPluginListed, LINKS_PLUGIN, listLinksCommand } from './herdr-model'
@@ -23,14 +24,6 @@ import { withTimeout } from './timeout'
 // or off Windows, where the pane offers nothing of them. Read by the replies'
 // drawings too, so that they are drawn again once herdr's plugin is found.
 const pathsFound = atom({ plugin: 'dx', key: 'paths' } as const, null as PathsFound | null, { shape: 'paths-1' })
-
-// The longest reply text whose paths are made links, in characters and in
-// lines, its links made: a longer one is drawn as written. Past 1,000 lines
-// (or about 100,000 characters), Claude Code draws a reply in windows, its
-// links as `label (url)`, no hyperlink: as read in Claude Code 2.1.330 (not
-// documented).
-const MAX_TEXT = 100_000
-const MAX_LINES = 1000
 
 // What dx found of the session as it started: whether it runs inside herdr
 // on Windows (`HERDR_PANE_ID`); there, the system's folder herdr is run from,
@@ -311,9 +304,10 @@ function ask($: EngineInterface, abs: string, { configDir, configReal }: ConfigF
 
 // The reply's text as dx has the engine draw it; none when it is left as it
 // is. Inside herdr alone, herdr's plugin found, hyperlinks shown and the
-// setting on, in a reply short enough (MAX_TEXT, MAX_LINES), each path found
-// that leads to a file or a folder made a link: placed (a variable replaced
-// by its value, a relative path in the working directory), one dx may link
+// setting on, in a reply Claude Code draws whole once its links are made
+// (`isDrawnWhole`), each path found that leads to a file or a folder is made
+// a link: placed (a variable replaced by its value, a relative path in the
+// working directory), one dx may link
 // (`isOpenable`), not one of Claude Code's settings files, and not too broad
 // to be meant (`isTooBroad`). The checks on disk are waited for
 // STAT_WAIT_MS at most, one wait for the whole drawing; a late one has the
@@ -324,7 +318,7 @@ async function shownReply($: EngineInterface, text: string): Promise<string | un
   // Read for the drawing to be drawn again as herdr's plugin is found, or the
   // setting changes.
   const [, { clickablePaths }] = await Promise.all([read($, pathsFound), heldSettings($)])
-  if (!clickablePaths || plugin !== 'listed' || !found.hyperlinks || text.length > MAX_TEXT || hasLinesPast(text, MAX_LINES)) return undefined
+  if (!clickablePaths || plugin !== 'listed' || !found.hyperlinks || !isDrawnWhole(text)) return undefined
   const items = pathsIn(text)
   if (items.length === 0) return undefined
   const { home, configDir } = found
@@ -352,21 +346,7 @@ async function shownReply($: EngineInterface, text: string): Promise<string | un
   }
   const byItem = new Map(items.map((item, index) => [item, hrefs[index]]))
   const linked = linkPaths(text, items, item => byItem.get(item))
-  return linked === text || linked.length > MAX_TEXT ? undefined : linked
-}
-
-// Whether `text` holds more than `max` lines, each ending at `\n`, `\r\n` or
-// a `\r` alone.
-function hasLinesPast(text: string, max: number): boolean {
-  let lines = 1
-  for (let at = 0; at < text.length; at++) {
-    const sign = text.charCodeAt(at)
-    if (sign !== 10 && sign !== 13) continue
-    if (sign === 13 && text.charCodeAt(at + 1) === 10) at++
-    lines += 1
-    if (lines > max) return true
-  }
-  return false
+  return linked === text || !isDrawnWhole(linked) ? undefined : linked
 }
 
 // What the settings pane says of the paths' requirements: null outside herdr
@@ -375,12 +355,10 @@ export async function clickablePathsFound($: EngineInterface): Promise<PathsFoun
   return read($, pathsFound)
 }
 
-export function registerPaths(on: On): void {
-  // Every reply's block the terminal draws, a summary's too: the engine draws
-  // it, its text rewritten when dx has links to make.
-  on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
-    if (e.surface !== 'terminal') return next(e)
-    const text = await shownReply($, e.props.text)
-    return next(text === undefined ? e : { ...e, props: { ...e.props, text } })
-  })
+// A reply's text as the terminal has it drawn, a summary's too: with its
+// paths made links, or as it is when dx has none to make. Called by the one
+// hook that draws the replies (../find/find).
+export async function linkedReply($: EngineInterface, surface: string, text: string): Promise<string> {
+  if (surface !== 'terminal') return text
+  return (await shownReply($, text)) ?? text
 }

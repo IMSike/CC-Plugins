@@ -7,8 +7,9 @@
 // no part of it is ever read as one. A reply's word therefore has one reading,
 // checked once on disk.
 
+import { normalizedLabel, readMarkdown } from '../shared/markdown'
+import { AUTOLINK } from '../shared/reply'
 import { normalizedPath } from '../shared/windows-path'
-import { normalizedLabel, readMarkdown } from './markdown'
 
 // A place in a file: a line, or a range of them.
 type Place = { line: number; endLine?: number }
@@ -67,12 +68,6 @@ const NAME_SIGN = /[._\-+~@()'\\/]/
 const SPACE = /[\p{Zs}\t\n\f\r]/u
 // Spaces on one line: two words they stand between may be one name.
 const SPACED = /^[\p{Zs}\t\f]+$/u
-// What Claude Code makes a link of in plain text, looked for in a word
-// between whitespace: a URL (`://`, `www.` anywhere), which it extends over
-// all that is glued after it, a link dx made included; an email address
-// (`a@b.com`, `a@.b`).
-const AUTOLINK = /:\/\/|www\.|[A-Za-z0-9._+-]@[A-Za-z0-9._-]*\.[A-Za-z0-9]/i
-
 // Whether `path`, as written, is a path dx may link: it starts as ABSOLUTE
 // says or is relative (no root, no network path), holds only WRITTEN signs
 // (`spaced`, spaces too), as many `(` as `)`, no two separators in a row,
@@ -101,9 +96,9 @@ export function isWrittenPath(path: string, spaced: boolean, escapes: boolean): 
 
 // The paths written in `text`, in order, MAX_PATHS distinct ones at most: in
 // its plain text and its inline code spans, as CommonMark reads them
-// (./markdown), none in a word between whitespace that Claude Code makes a
+// (../shared/markdown), none in a word between whitespace that Claude Code makes a
 // link of (AUTOLINK). None in a reply whose block quotes and list items nest
-// past what ./markdown reads.
+// past what ../shared/markdown reads.
 export function findPaths(text: string): Found[] {
   const markdown = readMarkdown(text)
   if (markdown === undefined) return []

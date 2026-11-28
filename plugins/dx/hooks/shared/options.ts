@@ -14,8 +14,15 @@ export const THEME_FRAME_HEX = '#d4a72c'
 // The bottom border's facts drawn in the dim text color.
 export const DIM_TEXT = 'text'
 
-// The icons offered for the notes and settings panes: plain Unicode, and Nerd
-// Font glyphs (a gear: U+2699 is drawn as an emoji on Windows).
+// The glyphs offered for the search, notes and settings icons: plain Unicode,
+// and Nerd Font glyphs (a gear: U+2699 is drawn as an emoji on Windows).
+export const FIND_ICONS: readonly (readonly [string, string])[] = [
+  ['\u{F002}', 'nf-fa-search'],
+  ['\u{F422}', 'nf-oct-search'],
+  ['\u{EA6D}', 'nf-cod-search'],
+  ['\u{F0349}', 'nf-md-magnify'],
+  ['⌕', 'U+2315'],
+]
 export const NOTES_ICONS: readonly (readonly [string, string])[] = [
   ['\u{F044}', 'nf-fa-edit'],
   ['\u{F040}', 'nf-fa-pencil'],
@@ -71,6 +78,7 @@ export const DEFAULT_SETTINGS: BandSettings = {
     total: true,
     tokens: true,
     crew: true,
+    find: true,
   },
   animate: { glints: true, shuttle: true, spinner: true },
   frameColor: THEME_FRAME,
@@ -85,6 +93,7 @@ export const DEFAULT_SETTINGS: BandSettings = {
   bottomOrder: [...BOTTOM_FACTS],
   maxAgentIcons: 5,
   maxTaskIcons: 5,
+  findIcon: '\u{F002}',
   notesIcon: '\u{F044}',
   settingsIcon: '\u{F423}',
   monitorIcon: MONITOR,
@@ -108,7 +117,7 @@ export const DEFAULT_SETTINGS: BandSettings = {
 // writes reads its key in the file itself; its first value and shape are
 // these. Change the shape when HeldSettings' fields change.
 export const HELD_SETTINGS: HeldSettings = { value: DEFAULT_SETTINGS, unsaved: null, unreadable: null }
-export const SETTINGS_SHAPE = 'settings-14'
+export const SETTINGS_SHAPE = 'settings-16'
 
 // The settings pane's rows, in order, with their labels.
 export const SHOW_LABELS: readonly (readonly [Exclude<keyof BandSettings['show'], BottomFact>, string])[] = [
@@ -121,6 +130,7 @@ export const SHOW_LABELS: readonly (readonly [Exclude<keyof BandSettings['show']
   ['sevenDay', 'Jauge 7 j'],
   ['countdowns', 'Comptes à rebours'],
   ['crew', 'Sous-agents et tâches'],
+  ['find', 'Loupe de recherche'],
 ]
 
 export const BOTTOM_LABELS: Record<BottomFact, string> = {
@@ -265,6 +275,7 @@ export function settingsOf(stored: unknown): BandSettings {
     bottomOrder: orderOf(value.bottomOrder),
     maxAgentIcons: numberOf(value.maxAgentIcons, MAX_ICONS_RANGE) ?? DEFAULT_SETTINGS.maxAgentIcons,
     maxTaskIcons: numberOf(value.maxTaskIcons, MAX_ICONS_RANGE) ?? DEFAULT_SETTINGS.maxTaskIcons,
+    findIcon: oneOf(value.findIcon, FIND_ICONS) ?? DEFAULT_SETTINGS.findIcon,
     notesIcon: oneOf(value.notesIcon, NOTES_ICONS) ?? DEFAULT_SETTINGS.notesIcon,
     settingsIcon: oneOf(value.settingsIcon, SETTINGS_ICONS) ?? DEFAULT_SETTINGS.settingsIcon,
     monitorIcon: oneOf(value.monitorIcon, MONITOR_ICONS) ?? DEFAULT_SETTINGS.monitorIcon,

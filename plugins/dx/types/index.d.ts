@@ -121,6 +121,8 @@ export type BandSettings = {
     total: boolean
     tokens: boolean
     crew: boolean
+    // The magnifier that shows the search in the panel, in the top border.
+    find: boolean
   }
   animate: { glints: boolean; shuttle: boolean; spinner: boolean }
   // `warning` (the theme's) or `#rrggbb`; the glints lighten its hex.
@@ -146,7 +148,8 @@ export type BandSettings = {
   // a count stands for the rest of a kind.
   maxAgentIcons: number
   maxTaskIcons: number
-  // The glyphs of the notes and settings icons, and of a monitor's.
+  // The glyphs of the search, notes and settings icons, and of a monitor's.
+  findIcon: string
   notesIcon: string
   settingsIcon: string
   monitorIcon: string
@@ -186,11 +189,37 @@ export type BandSettings = {
 // and whether `FORCE_HYPERLINK` itself turns them off (`0`, `false`…).
 export type PathsFound = { plugin: 'checking' | 'listed' | 'missing' | 'failed' | 'unchecked'; hyperlinks: boolean; isForcedOff: boolean }
 
+// The search: what its view of the panel draws and the transcript's marks follow.
+export type Search = {
+  // Whether the panel shows the search: the transcript is marked while it
+  // does.
+  isOpen: boolean
+  // The pattern as typed.
+  text: string
+  // The text handed to the field when drawn: set only from outside (`/find`,
+  // the clear button), never by typing.
+  seed: string
+  // Bumped with `seed`: the field is drawn anew under another key, so it
+  // takes the seed even when it equals the previous one.
+  seedRev: number
+  caseSensitive: boolean
+  isRegex: boolean
+  // The person's messages searched too, not only the agent's replies.
+  allRoles: boolean
+  // The current hit: its stored message, which of the message's occurrences
+  // it is (from 0), and the message's whole text, the one it was counted in.
+  // `isWhole`: its reply is drawn whole, the person having asked for the part
+  // cut above the occurrence's line; a jump writes the hit anew, without it.
+  current?: { uuid: string; nth: number; text: string; isWhole?: boolean }
+  // Why the last jump could not scroll the transcript, shown in the panel.
+  lastScroll?: string
+}
+
 // The settings pane's tab: the band's looks, or what dx does.
 export type SettingsTab = 'appearance' | 'functions'
 
 // What dx's side panel shows.
-export type PanelView = 'notes' | 'settings' | 'task'
+export type PanelView = 'find' | 'notes' | 'settings' | 'task'
 
 export type BottomFact = 'duration' | 'end' | 'total' | 'tokens'
 
@@ -253,6 +282,12 @@ declare module 'claude-code' {
       turn: Shaped<TurnTime | null>
       // Counted up each second while the turn runs, so its duration is redrawn.
       tick: Shaped<number>
+      // The search: its pattern and options, and its current hit.
+      search: Shaped<Search>
+      // Bumped as the rows the search reads may change, so its hit list
+      // follows the conversation: at each turn's end while it is open, at
+      // each compaction, and as the panel opens for it.
+      searchRev: Shaped<number>
       // Written whole, so its warnings never disagree with its settings.
       settings: Shaped<HeldSettings>
       // The hex field of the settings whose text is no color, by the key of

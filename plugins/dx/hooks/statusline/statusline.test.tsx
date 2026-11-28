@@ -14,7 +14,8 @@ test('the band frames the model, the effort, the directory and the branch', asyn
   engine(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
-  const ui = await $.ui.mount(BAND)
+  // Wide enough for the whole path beside the three icons.
+  const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns: 64 } })
 
   // The borders are drawn by the frame's surface modules.
   expect((await ui.find({ type: 'Text', text: /^Opus 5.5$/, in: 'frame-top' }))?.props.bold).toBe(true)
@@ -209,16 +210,19 @@ test("a subagent's icon turns and opens its transcript, then the main one again"
 
 type Drawn = { type: string; props?: { key?: string; width?: number }; children?: (Drawn | string)[] }
 
-// The bottom border's row: the Box holding the frame's bottom left piece.
-function bottomRow(tree: Drawn): Drawn | undefined {
+// The row holding the frame piece keyed `corner`.
+function rowOf(tree: Drawn, corner: string): Drawn | undefined {
   const children = (tree.children ?? []).filter((child): child is Drawn => typeof child !== 'string')
-  if (children.some(child => child.props?.key === 'frame-bl')) return tree
+  if (children.some(child => child.props?.key === corner)) return tree
   for (const child of children) {
-    const found = bottomRow(child)
+    const found = rowOf(child, corner)
     if (found !== undefined) return found
   }
   return undefined
 }
+
+// The bottom border's row.
+const bottomRow = (tree: Drawn) => rowOf(tree, 'frame-bl')
 
 function textOf(element: Drawn | string): string {
   return typeof element === 'string' ? element : (element.children ?? []).map(textOf).join('')
@@ -301,6 +305,40 @@ test('the notes and settings icons open their panes, and close them', async ($, 
   expect(panes).toEqual(['dx-panel'])
   await click(ui, 'settings')
   expect(panes).toEqual([])
+  await ui.unmount()
+})
+
+test('the search icon shows the search in the panel, and closes it', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  engine(on)
+  const panes = shell(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const ui = await $.ui.mount(BAND)
+  // The top border keeps the band's width with the magnifier in it.
+  const top = (rowOf((await ui.drawn()) as Drawn, 'frame-top')?.children ?? []).filter((child): child is Drawn => typeof child !== 'string')
+  expect(top.reduce((sum, child) => sum + cellsOf(child), 0)).toBe(BAND.props.bodyColumns)
+  // A view of dx's panel.
+  await click(ui, 'find')
+  expect(panes).toEqual(['dx-panel'])
+  await click(ui, 'find')
+  expect(panes).toEqual([])
+  await ui.unmount()
+})
+
+test('the search icon is left out of the top border when the settings hide it', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  engine(on, { stored: { settings: { show: { find: false } } } })
+  shell(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const ui = await $.ui.mount(BAND)
+  const drawn = (await ui.drawn()) as Drawn
+  expect(rowOf(drawn, 'find')).toBeUndefined()
+  expect(rowOf(drawn, 'notes')).toBeDefined()
+  // The border still as wide as the band.
+  const top = (rowOf(drawn, 'frame-top')?.children ?? []).filter((child): child is Drawn => typeof child !== 'string')
+  expect(top.reduce((sum, child) => sum + cellsOf(child), 0)).toBe(BAND.props.bodyColumns)
   await ui.unmount()
 })
 

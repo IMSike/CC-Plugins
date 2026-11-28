@@ -64,3 +64,20 @@ test('labels are compared as CommonMark compares them: spaces made one, case fol
   expect(normalizedLabel('[ Mes  Notes\n]')).toBe(normalizedLabel('[mes notes]'))
   expect(normalizedLabel('[ẞ]')).toBe(normalizedLabel('[ss]'))
 })
+
+test('the links, the fenced blocks and the indented code blocks are placed', () => {
+  const text = 'Voir [le guide](docs/guide.md).\n\n    code\n\n- a\n  ```ts\n  x\n  ```\n\n~~~\nopen'
+  const read = readMarkdown(text)
+  expect(read).toBeDefined()
+  if (read === undefined) return
+  // A link: its start, the end of its text, its end.
+  expect(read.links.map(([start, textEnd, end]) => [text.slice(start, textEnd), text.slice(textEnd, end)])).toEqual([['[le guide]', '(docs/guide.md)']])
+  // A fence: its line's start, its mark, its closing line when it has one.
+  expect(read.fences.map(fence => [text.slice(fence.mark, fence.markEnd), fence.close === undefined ? undefined : text.slice(fence.close, fence.end).trim()])).toEqual([
+    ['```', '```'],
+    ['~~~', undefined],
+  ])
+  expect(read.fences[0]?.open).toBe(text.indexOf('  ```ts'))
+  expect(read.fences[1]?.end).toBe(text.length)
+  expect(covered(text, read.indented).map(lines => lines.trim())).toEqual(['code'])
+})

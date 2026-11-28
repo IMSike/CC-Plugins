@@ -31,12 +31,14 @@ test('the bottom order keeps each fact once, the missing ones after', () => {
 })
 
 test('numbers and choices out of bounds take their defaults', () => {
-  const read = settingsOf({ maxAgentIcons: 0, notesOthers: 2.5, speed: 'warp', notesIcon: 'x', monitorIcon: 'x', notesTab: 'session' })
+  const read = settingsOf({ maxAgentIcons: 0, notesOthers: 2.5, speed: 'warp', notesIcon: 'x', monitorIcon: 'x', findIcon: 'x', notesTab: 'session' })
   expect(read.maxAgentIcons).toBe(DEFAULT_SETTINGS.maxAgentIcons)
   expect(read.notesOthers).toBe(DEFAULT_SETTINGS.notesOthers)
   expect(read.speed).toBe('normal')
   expect(read.notesIcon).toBe(DEFAULT_SETTINGS.notesIcon)
   expect(read.monitorIcon).toBe(DEFAULT_SETTINGS.monitorIcon)
+  expect(read.findIcon).toBe(DEFAULT_SETTINGS.findIcon)
+  expect(settingsOf({}).findIcon).toBe(DEFAULT_SETTINGS.findIcon)
   expect(read.notesTab).toBe('session')
 })
 

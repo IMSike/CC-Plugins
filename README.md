@@ -4,13 +4,13 @@
 
 A [Claude Code](https://code.claude.com) plugin marketplace: the plugins [OS-Setup](https://github.com/IMSike/OS-Setup) offers to install, usable on their own too.
 
-> **Status: early stage.** The plugins are function-hook mods, an early-access Claude Code API: they need Claude Code 2.1.330 or later. Displayed text is in French for now.
+> **Status: early stage.** The plugins are function-hook mods, an early-access Claude Code API: they need Claude Code 2.1.332 or later. Displayed text is in French for now.
 
 ## Plugins
 
 | Plugin | Contents |
 |---|---|
-| [`dx`](docs/en/plugins/dx.md) | Developer experience: a status band above the prompt with the model, the effort, the current directory, and gauges for the context and the 5-hour and 7-day usage limits, colored by level; an icon per subagent and background task, a click away from its transcript or output; the turn's duration; personal notes and settings panes; on Windows, a clipboard repair for pasting into Remote Desktop and, inside herdr, clickable paths in Claude's replies |
+| [`dx`](docs/en/plugins/dx.md) | Developer experience: a status band above the prompt with the model, the effort, the current directory, and gauges for the context and the 5-hour and 7-day usage limits, colored by level; an icon per subagent and background task, a click away from its transcript or output; the turn's duration; personal notes and settings panes; on Windows, a clipboard repair for pasting into Remote Desktop and, inside herdr, clickable paths in Claude's replies; a search of the conversation like ctrl+f: `/find` lists, in dx's side panel, the occurrences of a pattern in Claude's replies, jumps to each one and highlights it in the transcript |
 
 ## Installation
 
@@ -36,7 +36,7 @@ Updates: `/plugin marketplace update cc-plugins`, or turn on auto-update for the
 |---|---|
 | [Plugins](docs/en/README.md) | What each plugin shows or does, implications, how to turn it off |
 | [Adding a plugin](docs/en/adding-plugins.md) | Layout, manifest, hooks module, tests |
-| [Architecture decisions](docs/en/adr/) | Why mods, why no plugin version, why read the process list, why keep settings and notes in the plugin's store, why the panel's presses are drawn by a Client, why a note pastes from the system clipboard with a button, why the settings pane opens Claude Code's configuration folder in the File Explorer, why the clipboard is written again after a copy for Remote Desktop, why clickable paths are made by dx and opened by a herdr plugin |
+| [Architecture decisions](docs/en/adr/) | Why mods, why no plugin version, why read the process list, why keep settings and notes in the plugin's store, why the panel's presses are drawn by a Client, why a note pastes from the system clipboard with a button, why the settings pane opens Claude Code's configuration folder in the File Explorer, why the clipboard is written again after a copy for Remote Desktop, why clickable paths are made by dx and opened by a herdr plugin, how the conversation is searched and its occurrences highlighted |
 
 ## Contributing
 

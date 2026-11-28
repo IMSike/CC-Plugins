@@ -767,7 +767,7 @@ function leaveState(on: On, left: Record<string, unknown>): void {
 
 // What dx's state holds of the settings: as this session holds them.
 function leftSettings(value: Record<string, unknown>, warnings: Record<string, unknown> = {}) {
-  return { shape: 'settings-14', value: { value: { ...DEFAULT_SETTINGS, ...value }, unsaved: null, unreadable: null, ...warnings } }
+  return { shape: 'settings-16', value: { value: { ...DEFAULT_SETTINGS, ...value }, unsaved: null, unreadable: null, ...warnings } }
 }
 
 // dx's code loaded anew, after an update that changed the settings' shape: an
@@ -1292,4 +1292,16 @@ test('a slow configuration folder open neither runs twice nor says its failure a
   const again = await $.ui.mount(SETTINGS_PANE)
   expect(await again.find({ type: 'Text', text: /dossier non ouvert/ })).toBeUndefined()
   await again.unmount()
+})
+
+test("the search icon's glyph is offered with the other icons'", async ($, on) => {
+  mock.clock(on, { now: NOW })
+  engine(on)
+  shell(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const pane = await showSettings($)
+  expect(await pane.find({ type: 'Text', text: 'Recherche' })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: 'Moniteurs' })).toBeDefined()
+  await pane.unmount()
 })

@@ -1,8 +1,9 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, On, TurnStartInput, TurnStepInput } from 'claude-code'
+import type { EngineInterface, On, TurnCompleteInput, TurnStartInput, TurnStepInput } from 'claude-code'
 
 import type { Activity, BottomFact, StatusSnapshot, TurnTime } from '../../types'
 import { ACTIVITY_SHAPE, openAgent, showTask } from '../activity/activity'
+import { toggleFind } from '../find/find'
 import { toggleNotes } from '../notes/notes'
 import { seeFullscreen } from '../rdp/rdp'
 import { toggleSettings } from '../settings/settings'
@@ -242,6 +243,15 @@ export async function startStatuslineTurn($: EngineInterface, e: TurnStartInput)
   await update($, turn, () => ({ startedAt: now }))
 }
 
+// Called by ../register as a turn ends: the main loop's turn stops being
+// timed, and the band is refreshed.
+export async function endStatuslineTurn($: EngineInterface, e: TurnCompleteInput): Promise<void> {
+  if (e.agentId !== undefined) return
+  const now = await $.clock.now()
+  await update($, turn, current => ({ startedAt: current?.startedAt ?? now - e.durationMs, durationMs: e.durationMs, endedAt: now }))
+  await refreshOrLog($)
+}
+
 // A main-loop request about to be sent to `requested` with `sent`: that effort
 // confirmed and shown. A snapshot that cannot be written leaves it
 // unconfirmed, for the next request to write again; never thrown, so the
@@ -275,17 +285,6 @@ export function registerStatusline(on: On): void {
     return yield* next(e)
   })
 
-  on('turn.complete', async ($, e, next) => {
-    const completed = await next(e)
-    if (e.agentId === undefined) {
-      const now = await $.clock.now()
-      await update($, turn, current => ({ startedAt: current?.startedAt ?? now - e.durationMs, durationMs: e.durationMs, endedAt: now }))
-      await refreshOrLog($)
-    }
-
-    return completed
-  })
-
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     // Whether a selection can be made, for the copies made for Remote Desktop.
     seeFullscreen(e.viewport?.isFullscreen)
@@ -295,8 +294,12 @@ export function registerStatusline(on: On): void {
     if (e.surface !== 'terminal' && e.surface !== 'desktop') return next(e)
 
     const { Box, Button, Client, Text } = $.ui.resolve(e)
-    const options = (await read($, settings)).value
+    const { value: options } = await read($, settings)
     const { show } = options
+    // An icon of the top border; a press opens or closes its pane.
+    const topIcon = (key: string, glyph: string, onPress: () => void | Promise<void>) => (
+      <Button key={key} plain onPress={onPress}><Text color="subtle">{`${glyph} `}</Text></Button>
+    )
     const now = await $.clock.now()
     const resetColumns = show.countdowns ? RESET_COLUMNS : 0
     const columns = e.props.bodyColumns
@@ -322,7 +325,7 @@ export function registerStatusline(on: On): void {
       ? Math.round((status.contextTokens / contextWindow) * 100)
       : status.context
 
-    // Top border: `╭─ ✻ Opus 5.5 ─ ▰▰▰▰▱ xhigh ───── ~\repo ⎇ dev ─ ✎ ⚙ ─╮`;
+    // Top border: `╭─ ✻ Opus 5.5 ─ ▰▰▰▰▱ xhigh ───── ~\repo ⎇ dev ─ ⌕ ✎ ⚙ ─╮`,
     // the effort set, until a request confirms it, gray and asked: `xhigh?`.
     const model = show.model ? status.model : ''
     const shownEffort = show.effort ? status.effort : undefined
@@ -334,7 +337,7 @@ export function registerStatusline(on: On): void {
     const separator = model !== '' && shownEffort !== undefined
     const left = `╭─ ✻ ${model}${separator ? ' ─ ' : ''}${meter}${effortText} `
     const branch = !show.branch || status.branch === undefined ? '' : ` ⎇ ${status.branch}`
-    const ending = ` ─ ${options.notesIcon}  ${options.settingsIcon}  ─╮`
+    const ending = ` ─ ${show.find ? `${options.findIcon}  ` : ''}${options.notesIcon}  ${options.settingsIcon}  ─╮`
     const pathRoom = show.cwd ? Math.max(0, width - cellWidth(left) - cellWidth(branch) - cellWidth(ending) - 2) : 0
     const path = truncateStart(status.cwd, pathRoom)
     const right = `${path === '' ? '' : ' '}${path}${branch}${ending}`
@@ -490,9 +493,11 @@ export function registerStatusline(on: On): void {
         <Box flexDirection="column" width={width}>
           <Box flexShrink={0}>
             {piece('frame-top', top, 0, 1)}
-            <Button key="notes" plain onPress={() => toggleNotes($)}><Text color="subtle">{`${options.notesIcon} `}</Text></Button>
+            {show.find && topIcon('find', options.findIcon, () => toggleFind($))}
+            {show.find && <Text>{' '}</Text>}
+            {topIcon('notes', options.notesIcon, () => toggleNotes($))}
             <Text>{' '}</Text>
-            <Button key="settings" plain onPress={() => toggleSettings($)}><Text color="subtle">{`${options.settingsIcon} `}</Text></Button>
+            {topIcon('settings', options.settingsIcon, () => toggleSettings($))}
             {piece('frame-tr', [{ text: ' ─╮', color: frame, frame: true }], width - 3, 1)}
           </Box>
           {rows.map((draw, index) => draw(index + 1))}

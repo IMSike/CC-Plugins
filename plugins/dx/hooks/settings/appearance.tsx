@@ -5,6 +5,7 @@ import {
   ACCENTS,
   ANIMATE_LABELS,
   BOTTOM_LABELS,
+  FIND_ICONS,
   FRAME_COLORS,
   GAUGE_COLORS,
   HEAT_MAX,
@@ -96,6 +97,7 @@ export function appearanceSections(blocks: SettingsBlocks, value: BandSettings):
       <Text key="heat-hint" dimColor>Dans le dégradé de chaleur : jaune à mi-chemin du seuil orange.</Text>,
     ]),
     section('icons', 'Icônes', [
+      ...icons('find-icon', 'Recherche', FIND_ICONS, value.findIcon, (current, findIcon) => ({ ...current, findIcon })),
       ...icons('notes-icon', 'Notes', NOTES_ICONS, value.notesIcon, (current, notesIcon) => ({ ...current, notesIcon })),
       ...icons('settings-icon', 'Réglages', SETTINGS_ICONS, value.settingsIcon, (current, settingsIcon) => ({ ...current, settingsIcon })),
       ...icons('monitor-icon', 'Moniteurs', MONITOR_ICONS, value.monitorIcon, (current, monitorIcon) => ({ ...current, monitorIcon })),

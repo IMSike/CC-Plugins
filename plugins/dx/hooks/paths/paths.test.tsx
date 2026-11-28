@@ -529,3 +529,15 @@ test('a turn writes what the paths need only when the state does not hold it alr
   await $.turn.start({ text: 'go', turnId: 't2' })
   expect(writes).toBe(before)
 })
+
+test("the search's marks are written over the links, in the text shown alone", async ($, on) => {
+  const drawn = engineDrawn(on)
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.panes', () => ({ value: [] }))
+  on('session.messages', () => ({ value: [] }))
+  await start($, on)
+  await $.command.run({ command: 'find', args: 'app', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 120 } })
+
+  // Neither the link's target nor the path in code is marked.
+  expect(await drawnText($, drawn, 'Voir src/app.ts et `src/app.ts`, puis app.')).toBe(`Voir [src/**app**.ts](${APP}) et [\`src/app.ts\`](${APP}), puis **app**.`)
+})

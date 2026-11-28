@@ -1,8 +1,10 @@
 // A reply's markdown read as CommonMark 0.31.2 reads it (commonmark.js, its
-// reference implementation), for the paths alone: which characters are
-// plain text, what of the rest a path may still be found in (an inline code
-// span), and the reference labels defined. Pure: one pass over the lines for
-// the blocks, then one over each paragraph and heading for its inlines.
+// reference implementation), for what dx writes into a reply (the paths'
+// links, the search's marks): which characters are plain text, what of the
+// rest a path may still be found in (an inline code span), the links, the
+// fenced and indented code blocks, and the reference labels defined. Pure:
+// one pass over the lines for the blocks, then one over each paragraph and
+// heading for its inlines.
 
 // Past this many block quotes and list items open at once, one inside the
 // other, the reply is not read: each line goes through all of them, which a
@@ -10,9 +12,16 @@
 // place one opens. No reply nests so deep.
 const MAX_DEPTH = 100
 
-// What the paths are looked for in. Positions are the text's (`\r\n` two
-// characters, a line ending at `\n`, `\r\n` or `\r`).
-type Markdown = {
+// A fenced code block: its opening line from `open`, the fence itself from
+// `mark` to `markEnd`; its closing line from `close`, undefined when nothing
+// closes it; `end`, past its last line (the closing one, else the last
+// before the line that ended the block quote or the list item it sits in, or
+// the text's end).
+export type Fence = { open: number; mark: number; markEnd: number; close: number | undefined; end: number }
+
+// What a reply is read for. Positions are the text's (`\r\n` two characters,
+// a line ending at `\n`, `\r\n` or `\r`).
+export type Markdown = {
   // 1 for each character of plain text: in a paragraph or a heading, outside
   // code spans, raw HTML, autolinks, links and images (their text
   // included), and reference definitions. 0 for anything else: code blocks,
@@ -34,6 +43,15 @@ type Markdown = {
   guarded: [number, number][]
   // The labels defined, as `normalizedLabel` writes them.
   defined: Set<string>
+  // The links, in order: each from its `[`, past the `]` of its text, and
+  // past its target or label; inline (`[text](url)`) and by reference
+  // (`[text][ref]`, `[ref]`); no image, nor a link an image holds.
+  links: [number, number, number][]
+  // The fenced code blocks, in order.
+  fences: Fence[]
+  // The indented code blocks, in order: each from its first line, past its
+  // last (the blank lines that end it included).
+  indented: [number, number][]
 }
 
 // A label as CommonMark compares labels: its brackets left out, its spaces
@@ -55,6 +73,9 @@ export function readMarkdown(source: string): Markdown | undefined {
     shortcutEnds: new Set(),
     guarded: [],
     defined: blocks.defined,
+    links: [],
+    fences: blocks.fences,
+    indented: blocks.indented,
   }
   // The opaque ranges, as differences: +1 where one starts, -1 where it ends.
   const opaque = new Int32Array(text.length + 1)
@@ -78,9 +99,10 @@ type Leaf = { content: string; places: Int32Array; skip: number }
 // left out: an item is its own container, which reads the same lines.
 
 type Block =
-  | { type: 'document' | 'quote' | 'heading' | 'thematic' | 'indented' }
+  | { type: 'document' | 'quote' | 'heading' | 'thematic' }
+  | { type: 'indented'; at: [number, number] }
   | { type: 'item'; width: number; hasChild: boolean }
-  | { type: 'fence'; sign: string; length: number; offset: number }
+  | { type: 'fence'; sign: string; length: number; offset: number; at: Fence }
   | { type: 'html'; kind: number }
   | { type: 'paragraph'; lines: Line[]; skip: number }
 
@@ -120,11 +142,13 @@ function matchedEnd(pattern: RegExp, text: string, at: number): number {
   return pattern.test(text) ? pattern.lastIndex : -1
 }
 
-type Blocks = { leaves: Leaf[]; defined: Set<string> }
+type Blocks = { leaves: Leaf[]; defined: Set<string>; fences: Fence[]; indented: [number, number][] }
 
 function readBlocks(text: string): Blocks | undefined {
   const leaves: Leaf[] = []
   const defined = new Set<string>()
+  const fences: Fence[] = []
+  const indentedBlocks: [number, number][] = []
   const stack: Block[] = [{ type: 'document' }]
 
   // The state of the line read, as commonmark.js names it.
@@ -194,6 +218,9 @@ function readBlocks(text: string): Blocks | undefined {
   const finalize = () => {
     const block = stack.pop()
     if (block?.type === 'quote' || block?.type === 'item') containers--
+    // Closed by no fence: ended with what holds it, before the line read.
+    else if (block?.type === 'fence' && block.at.close === undefined) block.at.end = lineStart
+    else if (block?.type === 'indented') block.at[1] = lineStart
     else if (block?.type === 'paragraph') {
       const leaf = leafOf(text, block.lines, block.skip)
       leaf.skip = definitionsEnd(leaf.content, leaf.skip, defined)
@@ -263,6 +290,8 @@ function readBlocks(text: string): Blocks | undefined {
           let rest = end
           while (isSpaceOrTab(line[rest])) rest++
           if (end - nextNonspace >= 3 && end - nextNonspace >= block.length && rest === line.length) {
+            block.at.close = lineStart
+            block.at.end = lineStart + line.length
             finalize()
             return 2
           }
@@ -314,7 +343,9 @@ function readBlocks(text: string): Blocks | undefined {
       while (line[end] === sign) end++
       if (end - nextNonspace < 3 || (sign === '`' && FENCE_INFO_TICK.test(line.slice(end)))) return 0
       closeUnmatchedBlocks()
-      addChild({ type: 'fence', sign, length: end - nextNonspace, offset: indent })
+      const at: Fence = { open: lineStart, mark: lineStart + nextNonspace, markEnd: lineStart + end, close: undefined, end: text.length }
+      fences.push(at)
+      addChild({ type: 'fence', sign, length: end - nextNonspace, offset: indent, at })
       advanceNextNonspace()
       advanceOffset(end - nextNonspace, false)
       return 2
@@ -370,7 +401,9 @@ function readBlocks(text: string): Blocks | undefined {
       if (!indented || tip().type === 'paragraph' || blank) return 0
       advanceOffset(CODE_INDENT, true)
       closeUnmatchedBlocks()
-      addChild({ type: 'indented' })
+      const at: [number, number] = [lineStart, text.length]
+      indentedBlocks.push(at)
+      addChild({ type: 'indented', at })
       return 2
     },
   ]
@@ -490,8 +523,10 @@ function readBlocks(text: string): Blocks | undefined {
     if (!readLine(one.index, one.index + (one[1] ?? '').length)) return undefined
     if (one[2] === '') break
   }
+  // What is still open ends with the text.
+  lineStart = text.length
   while (stack.length > 0) finalize()
-  return { leaves, defined }
+  return { leaves, defined, fences, indented: indentedBlocks }
 }
 
 // The length of an ATX heading's content from `at`, its closing marks and
@@ -721,27 +756,35 @@ function readInlines(leaf: Leaf, read: Markdown, opaque: Int32Array): void {
     opaque[last] = (opaque[last] ?? 0) - 1
   }
   const code: [number, number][] = []
+  const links: [number, number, number][] = []
   const inline = new Inline(subject, read.defined)
   inline.parse({
     hide,
     code: (start, end) => {
       if (subject[start - 1] !== '`' && !subject.slice(start, end).includes('\n')) code.push([start, end])
     },
-    // What a link or an image holds is its own: no code span in it is read.
+    // What a link or an image holds is its own: no code span in it is read,
+    // nor a link in an image.
     drop: from => {
       while ((code.at(-1)?.[0] ?? -1) >= from) code.pop()
+      while ((links.at(-1)?.[0] ?? -1) >= from) links.pop()
+    },
+    link: (start, textEnd, end) => {
+      links.push([start, textEnd, end])
     },
     closer: at => read.closers.add(place(at)),
     shortcut: end => read.shortcutEnds.add(place(end - 1) + 1),
     guard: (start, end) => read.guarded.push([place(start), place(end - 1) + 1]),
   })
   for (const [start, end] of code) read.code.push([place(start), place(end - 1) + 1])
+  for (const [start, textEnd, end] of links) read.links.push([place(start), place(textEnd - 1) + 1, place(end - 1) + 1])
 }
 
 type Found = {
   hide: (start: number, end: number) => void
   code: (start: number, end: number) => void
   drop: (from: number) => void
+  link: (start: number, textEnd: number, end: number) => void
   closer: (at: number) => void
   shortcut: (end: number) => void
   guard: (start: number, end: number) => void
@@ -895,6 +938,7 @@ class Inline {
         const from = opener.image ? opener.index - 1 : opener.index
         found.drop(from)
         found.hide(from, link.end)
+        if (!opener.image) found.link(from, startpos, link.end)
         if (link.shortcut) found.shortcut(link.end)
         pop()
         if (!opener.image) inactiveBelow = openers.length

@@ -400,11 +400,11 @@ const TAB_COMMAND = 24
 
 // What each tab atop the panel shows when pressed: a content, or a background
 // task's terminal.
-type TabPress = { view: 'notes' | 'settings' } | { task: string }
+type TabPress = { view: 'find' | 'notes' | 'settings' } | { task: string }
 // The task each terminal's tab shows, by its key; none for the tab in front.
 // Rebuilt as the tabs are drawn, it holds the drawn ones alone. Every key
-// starts with `pane-task-`, which the press hook matches; the notes' and the
-// settings' tabs are answered by their own features.
+// starts with `pane-task-`, which the press hook matches; the search's, the
+// notes' and the settings' tabs are answered by their own features.
 let taskTabs = new Map<string, string>()
 
 // Takes up the terminals' tabs a render drew (paneTabs' `actions`), called by
@@ -415,17 +415,19 @@ export function keepTaskTabs(actions: Map<string, string>): void {
 }
 
 // A tab pressed where no Client draws (a Button's press): the notes and the
-// settings draw only where one does, so their own loading is not needed here.
+// settings draw only where one does, so their own loading is not needed
+// here, and the search starts as the panel shows it (../shared/panes).
 async function tabPressed($: EngineInterface, action: TabPress): Promise<void> {
   if ('task' in action) return showTask($, action.task, false)
-  return showPanel($, action.view)
+  await showPanel($, action.view)
 }
 
-// The panel's tabs, atop each of its contents: the notes, the settings, and a
-// terminal per background task, the one in front marked; `rows`, what they
-// take with their margin. Each is drawn by ../shared/press.tsx: the terminal
-// selects nothing however the clicks come. `actions`, the task each
-// terminal's tab shows, for the render to hand to keepTaskTabs.
+// The panel's tabs, atop each of its contents: the search, the notes, the
+// settings, and a terminal per background task, the one in front marked;
+// `rows`, what they take with their margin. Each is drawn by
+// ../shared/press.tsx: the terminal selects nothing however the clicks come.
+// `actions`, the task each terminal's tab shows, for the render to hand to
+// keepTaskTabs.
 export async function paneTabs(
   $: EngineInterface,
   e: PaneRender,
@@ -438,7 +440,7 @@ export async function paneTabs(
   const { Box, Button, Text } = elements
   const { tasks } = await read($, activity)
   const view = await read($, taskView)
-  const { notesIcon, settingsIcon, monitorIcon } = await heldSettings($)
+  const { findIcon, notesIcon, settingsIcon, monitorIcon } = await heldSettings($)
   const labels: string[] = []
   // A surface with no Client draws a Button, the one way to press there.
   const board = 'Client' in elements ? pressBoard<string>(elements.Client, 'pane-') : undefined
@@ -460,6 +462,7 @@ export async function paneTabs(
   // A wide glyph is followed by its own cell, then the space; a narrow one by
   // the space alone.
   const icon = (glyph: string) => `${glyph}${iconGap(glyph)}`
+  const findTab = tab('find', ` ${icon(findIcon)}${TITLES.find} `, current === 'find', { view: 'find' })
   const notesTab = tab('notes', ` ${icon(notesIcon)}${TITLES.notes} `, current === 'notes', { view: 'notes' })
   const settingsTab = tab('settings', ` ${icon(settingsIcon)}${TITLES.settings} `, current === 'settings', { view: 'settings' })
   const terminals = tasks.map(task => {
@@ -471,6 +474,7 @@ export async function paneTabs(
 
   const tabs = (
     <Box key="pane-tabs" flexShrink={0} flexWrap="wrap" columnGap={1} marginBottom={1}>
+      {findTab}
       {notesTab}
       {settingsTab}
       {terminals}

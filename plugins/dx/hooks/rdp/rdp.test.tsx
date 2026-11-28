@@ -67,7 +67,8 @@ async function start(
   })
   on('config.list', () => ({ value: [{ key: 'copyOnSelect', label: 'Copy on select', kind: 'boolean', value: copyOnSelect, provider: { kind: 'engine' }, isLocked: false }] as never }))
   on('command.register', (_, e) => {
-    registered.push(e.name)
+    // The search's `/find` is registered beside it (../find).
+    if (e.name !== 'find') registered.push(e.name)
     return { value: {} as never }
   })
   // The engine's own commands and copies, beneath dx.
