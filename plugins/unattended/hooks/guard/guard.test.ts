@@ -5,8 +5,18 @@ import { CANARY_NAME } from './verdict'
 import type { Verdict } from './verdict'
 
 const NOW = Date.parse('2026-11-29T10:00:00Z')
+const DATA_NAME = 'unattended-cc-plugins'
 const DATA = String.raw`C:\Users\dev\.claude\plugins\data\unattended-cc-plugins`
-const JOURNAL = `${DATA}\\denials.jsonl`
+const JOURNAL = `${DATA_NAME}/denials.jsonl`
+
+// A file's key in the test's file system: its path from the data folder's
+// name on. The engine resolves a path that is not absolute on its own system
+// against the working directory, so on Linux the Windows data folder reaches
+// the fs hooks below it.
+function fileKey(path: string): string {
+  const at = path.indexOf(DATA_NAME)
+  return at === -1 ? path : path.slice(at).replace(/\\/g, '/')
+}
 
 // Verdicts as Claude Code 2.1.332 gives them in bypass mode.
 const REMOVAL: Verdict = {
@@ -38,14 +48,14 @@ function engine(on: On, options: EngineOptions = {}) {
   on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: DATA } }))
   on('session.id', () => ({ value: 's1' }))
   on('session.cwd', () => ({ value: String.raw`C:\Users\dev\repo\app` }))
-  on('fs.exists', (_, e) => ({ value: files.has(e.path) }))
+  on('fs.exists', (_, e) => ({ value: files.has(fileKey(e.path)) }))
   on('fs.read', (_, e) => {
-    const text = files.get(e.path)
+    const text = files.get(fileKey(e.path))
     return text === undefined ? { deny: 'ENOENT' } : { value: text }
   })
   on('fs.write', (_, e) => {
     if (!writable) return { deny: 'disk full' }
-    files.set(e.path, e.text)
+    files.set(fileKey(e.path), e.text)
     return { value: undefined }
   })
   on('tool.check', (_, e) => {
