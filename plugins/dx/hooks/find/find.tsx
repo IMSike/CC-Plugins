@@ -6,7 +6,7 @@ import { keepTaskTabs, paneTabs } from '../activity/activity'
 import { linkedReply } from '../paths/paths'
 import { errorText } from '../shared/format'
 import { readMarkdown } from '../shared/markdown'
-import { closedSearch, closePanel, isPanelOpen, isShowing, NO_SEARCH, PANEL, panelView, SEARCH_REV_SHAPE, SEARCH_SHAPE, showPanel } from '../shared/panes'
+import { closePanel, closeSearch, isPanelOpen, isShowing, NO_SEARCH, PANEL, panelView, SEARCH_REV_SHAPE, SEARCH_SHAPE, showPanel } from '../shared/panes'
 import { cutAt } from './cut'
 import { highlight } from './marks'
 import { compile, matchRanges } from './pattern'
@@ -323,7 +323,7 @@ export async function startFind($: EngineInterface): Promise<void> {
   })
   // A panel that closed while no hook of dx listened (a reload) left `isOpen`
   // set, and the transcript marked: the engine's list says.
-  if ((await read($, search)).isOpen && !(await isPanelOpen($))) await update($, search, closedSearch)
+  if ((await read($, search)).isOpen && !(await isPanelOpen($))) await closeSearch($)
 }
 
 // Called by ../register as a turn ends: the rows are read again while the
@@ -359,7 +359,7 @@ export function registerFind(on: On): void {
   on('ui.close', { id: PANEL }, async ($, e, next) => {
     const result = await next(e)
     forgetCaches()
-    await update($, search, closedSearch)
+    await closeSearch($)
     return result
   })
 

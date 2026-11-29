@@ -33,10 +33,17 @@ export async function isPanelOpen($: EngineInterface): Promise<boolean> {
 // closed here.
 export async function closePanel($: EngineInterface): Promise<void> {
   await $.ui.close({ id: PANEL }).catch(() => undefined)
-  if (await isPanelOpen($)) return
+  if (!(await isPanelOpen($))) await closeSearch($)
+}
+
+// The search as the panel's closing leaves it, whoever closed it: no mark on
+// the transcript, the pattern kept for the next time. Written only when it
+// changes: every reply drawn reads it.
+export async function closeSearch($: EngineInterface): Promise<void> {
   const s = await read($, search)
-  // Written only when it changes: every reply drawn reads it.
-  if (s.isOpen || s.current !== undefined || s.lastScroll !== undefined) await update($, search, closedSearch)
+  if (s.isOpen || s.current !== undefined || s.lastScroll !== undefined) {
+    await update($, search, old => ({ ...old, isOpen: false, current: undefined, lastScroll: undefined }))
+  }
 }
 
 // Whether the panel was last opened for the search, as a dialog. Not read by
@@ -52,9 +59,6 @@ export const SEARCH_SHAPE = 'search-1'
 export const SEARCH_REV_SHAPE = 'search-rev-1'
 const search = atom({ plugin: 'dx', key: 'search' } as const, NO_SEARCH, { shape: SEARCH_SHAPE })
 const searchRev = atom({ plugin: 'dx', key: 'searchRev' } as const, 0, { shape: SEARCH_REV_SHAPE })
-// The search as the panel's closing leaves it: no mark on the transcript, the
-// pattern kept for the next time.
-export const closedSearch = (old: Search): Search => ({ ...old, isOpen: false, current: undefined, lastScroll: undefined })
 
 // Shows `view` in the panel, opened when it is not; resolves to whether the
 // panel is open. An open panel is redrawn, not closed and opened, so nothing
