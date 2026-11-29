@@ -1,0 +1,17 @@
+{
+  "name": "unattended",
+  "description": "Unattended sessions: in bypass mode, refuses the shell commands Claude Code would still put to a person, so that a subagent or a session nobody watches never waits for an answer that will not come",
+  "author": { "name": "IMSike" },
+  "homepage": "https://github.com/IMSike/CC-Plugins/blob/main/docs/en/plugins/unattended.md",
+  "repository": "https://github.com/IMSike/CC-Plugins",
+  "license": "MIT",
+  "keywords": ["bypass", "permissions", "autonomous", "subagents", "background", "guard", "mod"],
+  "userConfig": {
+    "journal": {
+      "type": "boolean",
+      "title": "Journal des refus",
+      "description": "Garde une ligne par commande refusée, dans le dossier de données du plugin (denials.jsonl)",
+      "default": true
+    }
+  }
+}

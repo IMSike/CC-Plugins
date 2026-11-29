@@ -10,6 +10,12 @@
       "source": "./plugins/dx",
       "description": "Developer experience: a status band with model, effort, directory, context and usage limits, subagents and background tasks; notes and settings panes; a search of the conversation; on Windows, a clipboard repair for pasting into Remote Desktop and, inside herdr, clickable paths in replies",
       "category": "development"
+    },
+    {
+      "name": "unattended",
+      "source": "./plugins/unattended",
+      "description": "Unattended sessions: in bypass mode, refuses the shell commands Claude Code would still put to a person, so that a subagent or a session nobody watches never waits for an answer that will not come",
+      "category": "security"
     }
   ]
 }
