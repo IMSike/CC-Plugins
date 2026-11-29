@@ -36,6 +36,14 @@ export async function closePanel($: EngineInterface): Promise<void> {
   if (!(await isPanelOpen($))) await closeSearch($)
 }
 
+// What ../find keeps of the conversation while the panel shows the search
+// (the rows read, the hits found, the replies marked), let go of as the
+// search leaves the panel. Handed by ../find, which imports this file.
+let forgetSearch: (() => void) | undefined
+export function onSearchLeft(forget: () => void): void {
+  forgetSearch = forget
+}
+
 // The search as the panel's closing leaves it, whoever closed it: no mark on
 // the transcript, the pattern kept for the next time. Written only when it
 // changes: every reply drawn reads it.
@@ -44,6 +52,9 @@ export async function closeSearch($: EngineInterface): Promise<void> {
   if (s.isOpen || s.current !== undefined || s.lastScroll !== undefined) {
     await update($, search, old => ({ ...old, isOpen: false, current: undefined, lastScroll: undefined }))
   }
+  // Once no reply is drawn marked any more: one drawn before would keep its
+  // text again.
+  forgetSearch?.()
 }
 
 // Whether the panel was last opened for the search, as a dialog. Not read by
@@ -100,9 +111,10 @@ export async function showPanel($: EngineInterface, view: PanelView): Promise<bo
     // turns that ended meanwhile are read again.
     await update($, search, old => ({ ...old, isOpen: true, seed: old.text, seedRev: old.seedRev + 1 }))
     await update($, searchRev, n => n + 1)
-  } else if ((await read($, search)).isOpen) {
+  } else {
     // The marks go, the current occurrence kept for the way back.
-    await update($, search, old => ({ ...old, isOpen: false }))
+    if ((await read($, search)).isOpen) await update($, search, old => ({ ...old, isOpen: false }))
+    forgetSearch?.()
   }
   return true
 }

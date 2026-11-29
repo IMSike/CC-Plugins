@@ -6,7 +6,7 @@ import { keepTaskTabs, paneTabs } from '../activity/activity'
 import { linkedReply } from '../paths/paths'
 import { errorText } from '../shared/format'
 import { readMarkdown } from '../shared/markdown'
-import { closePanel, closeSearch, isPanelOpen, isShowing, NO_SEARCH, PANEL, panelView, SEARCH_REV_SHAPE, SEARCH_SHAPE, showPanel } from '../shared/panes'
+import { closeSearch, isPanelOpen, NO_SEARCH, onSearchLeft, PANEL, panelView, SEARCH_REV_SHAPE, SEARCH_SHAPE, showPanel, togglePanel } from '../shared/panes'
 import { cutAt } from './cut'
 import { highlight } from './marks'
 import { compile, matchRanges } from './pattern'
@@ -77,7 +77,9 @@ let compiled: { key: string; value: ReturnType<typeof compile> } | undefined
 // `key`: a jump redraws every row with only the current hit changed.
 let bolded: { key: string; byText: Map<string, string> } = { key: '', byText: new Map() }
 
-// Lets go of what the caches above hold, as the panel closes.
+// Lets go of what the caches above hold, as the search leaves the panel: the
+// panel closed, or showing another view. Shown again, the search reads the
+// rows anew (`rev`).
 function forgetCaches(): void {
   rowsRead.current = undefined
   hitsFound.current = undefined
@@ -295,14 +297,9 @@ const newer = (hits: Hit[], current: number | undefined) => (current === undefin
 // the pattern last typed, or the panel closed when it shows the search. The
 // panel shown on it starts the search (../shared/panes's showPanel).
 export async function toggleFind($: EngineInterface): Promise<void> {
-  if (!(await isShowing($, 'find'))) {
-    await showPanel($, 'find')
-    return
-  }
   // The marks go with the panel (../shared/panes's closePanel), whose close
   // the `ui.close` hook below does not hear of.
-  await closePanel($)
-  forgetCaches()
+  await togglePanel($, 'find')
 }
 
 // `/find` with `text` after it: the search shown, searching `text`, its
@@ -353,12 +350,15 @@ export function registerFind(on: On): void {
     return {}
   })
 
+  // What the search kept of the conversation goes as it leaves the panel,
+  // closed or showing another view.
+  onSearchLeft(forgetCaches)
+
   // The person closing the panel (its mark, Escape): every mark off the
   // transcript, the rows read let go of; the pattern stays for the next time.
   // A close of dx's own is closePanel's.
   on('ui.close', { id: PANEL }, async ($, e, next) => {
     const result = await next(e)
-    forgetCaches()
     await closeSearch($)
     return result
   })
