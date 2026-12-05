@@ -30,7 +30,7 @@ Manières de l'ouvrir étudiées, Claude Code lançant les programmes d'un plugi
 
 ## Décision
 
-Sous Windows, le pied du panneau dessine **`[ 📁 dossier .claude ]`** (le nom du dossier lui-même quand `CLAUDE_CONFIG_DIR` en définit un autre), à gauche de **Réinitialiser**, sur les deux onglets. Un clic ouvre le dossier dans l'Explorateur de fichiers :
+Sous Windows, le pied du panneau dessine **`[ 📁 .claude ]`** (le nom du dossier lui-même quand `CLAUDE_CONFIG_DIR` en définit un autre), à gauche de **Réinitialiser**, sur les deux onglets. Un clic ouvre le dossier dans l'Explorateur de fichiers :
 
 - le dossier est `CLAUDE_CONFIG_DIR`, défini et non vide, sinon `.claude` dans le dossier personnel (`USERPROFILE`, sinon `HOME`), rendu chemin Windows absolu (barres obliques, le `/c/…` de Git Bash, `~`, un dossier relatif au répertoire de travail pris en compte) ;
 - ce doit être un dossier ;

@@ -4,6 +4,7 @@ import type { EngineInterface, On, RenderSurface, TurnStartInput } from 'claude-
 import type { Note, Notes, NotesPaste, NotesSelection, NoteTab, NotesUnsaved, NotesView } from '../../types'
 import { keepTaskTabs, paneTabs } from '../activity/activity'
 import { heldSettings } from '../settings/settings'
+import { copyText } from '../shared/copy'
 import { dayTime, errorText } from '../shared/format'
 import { NOTE_TABS } from '../shared/options'
 import { closePanel, isShowing, PANEL, panelView, showPanel } from '../shared/panes'
@@ -265,14 +266,6 @@ async function copySelection($: EngineInterface, target: PasteTarget, surface: R
   const selection = await read($, notesSelection)
   if (selection === null || selection.key !== target.key) return
   if ((await copyText($, selection.text, surface)) && isCut) await pasteNote($, target, '')
-}
-
-// `text` on the clipboard of `surface`: whether it took. Why not is said in
-// a toast.
-async function copyText($: EngineInterface, text: string, surface: RenderSurface): Promise<boolean> {
-  const copied = await $.ui.copy({ text, surface }).catch((error: unknown) => ({ isCopied: false as const, reason: errorText(error) }))
-  if (!copied.isCopied) $.ui.toast(`dx : copie impossible (${copied.reason})`)
-  return copied.isCopied
 }
 
 // The paste `seq` and those before it taken by their editor: let go, their

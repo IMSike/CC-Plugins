@@ -1,10 +1,11 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, On, TurnStartInput } from 'claude-code'
+import type { EngineInterface, On, RenderSurface, TurnStartInput } from 'claude-code'
 
 import type { BandSettings, HeldSettings, SettingsTab, SettingsUnreadable } from '../../types'
 import { keepTaskTabs, paneTabs } from '../activity/activity'
 import { clickablePathsFound } from '../paths/paths'
 import { followRdp } from '../rdp/rdp'
+import { copyText } from '../shared/copy'
 import { errorText } from '../shared/format'
 import { DEFAULT_SETTINGS, HELD_SETTINGS, hexOf, SETTINGS_SHAPE, settingsOf } from '../shared/options'
 import { PANEL, panelView, showPanel, togglePanel } from '../shared/panes'
@@ -399,6 +400,17 @@ async function openConfigFolder($: EngineInterface): Promise<void> {
   }
 }
 
+// The session's id on the clipboard of the surface pressed, to name the
+// session elsewhere (`claude --resume <id>`). A toast says it took, the id
+// being nowhere else in sight; why not, when it did not.
+async function copySessionId($: EngineInterface, surface: RenderSurface): Promise<void> {
+  const id = await $.session.id().catch((error: unknown) => {
+    $.ui.toast(`dx : copie impossible (id de session inconnu : ${errorText(error)})`)
+    return undefined
+  })
+  if (id !== undefined && (await copyText($, id, surface))) $.ui.toast(`dx : id de session copié (${id})`)
+}
+
 // What followed the settings unreadable, as the pane says it after the reason.
 function unreadableOutcome({ isChangeRefused, isSessionShown }: SettingsUnreadable): string {
   if (isChangeRefused) return 'changement non appliqué'
@@ -434,14 +446,18 @@ export function registerSettings(on: On): void {
   })
 
   // Each press in the pane: a tab, whose switch drops the hex fields drawn
-  // and so their warning; Claude Code's configuration folder to open; or a
-  // change of the settings.
+  // and so their warning; the session's id to copy; Claude Code's
+  // configuration folder to open; or a change of the settings.
   on('ui.message', { module: /press\.tsx$/, requestId: PANEL, element: /^settings:/ }, async ($, e) => {
     const action = pressActions.get(e.element)
     if (action === undefined) return {}
     if ('tab' in action) {
       if (action.tab !== tab) await clearBadHex($)
       await showTab($, action.tab)
+      return {}
+    }
+    if ('copySessionId' in action) {
+      await copySessionId($, e.surface)
       return {}
     }
     if ('openConfigFolder' in action) {
@@ -509,7 +525,8 @@ export function registerSettings(on: On): void {
         {shown === 'appearance' ? appearanceSections(blocks, value) : functionsSections(blocks, value, { hasRdp: onWindows, paths })}
         {openFailure !== null && <Text key="open-failure" color="error" wrap="wrap">{openFailure}</Text>}
         <Box key="footer" justifyContent="flex-end" paddingX={1} columnGap={3}>
-          {onWindows && blocks.board.press('open-config-folder', { openConfigFolder: true }, [{ text: `[ 📁 dossier ${folderName(folder ?? '.claude')} ]` }], { color: 'claude' })}
+          {blocks.board.press('copy-session-id', { copySessionId: true }, [{ text: '[ id ]' }], { color: 'claude' })}
+          {onWindows && blocks.board.press('open-config-folder', { openConfigFolder: true }, [{ text: `[ 📁 ${folderName(folder ?? '.claude')} ]` }], { color: 'claude' })}
           {/* Every setting, those of the other tab too. */}
           {blocks.board.press('reset', { edit: () => DEFAULT_SETTINGS, isReset: true }, [{ text: '[ ↺ Réinitialiser ]' }], { color: 'claude' })}
         </Box>

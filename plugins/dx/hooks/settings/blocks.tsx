@@ -47,7 +47,7 @@ export function isStepper(value: unknown): value is Stepper {
 // warning it ends; the reset's, applying a color to each, ends any (`isReset`).
 // A tab's, the tab it puts in front; the one that opens Claude Code's
 // configuration folder.
-export type SettingsPress = { edit: Edit; colors?: string; isReset?: true } | { tab: SettingsTab } | { openConfigFolder: true }
+export type SettingsPress = { edit: Edit; colors?: string; isReset?: true } | { tab: SettingsTab } | { openConfigFolder: true } | { copySessionId: true }
 
 // The elements the blocks draw with, as the pane's render resolves them.
 export type SettingsElements = Pick<Elements['terminal'], 'Box' | 'Client' | 'Input' | 'Text'>

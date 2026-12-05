@@ -30,7 +30,7 @@ Ways to open it studied, Claude Code starting a plugin's programs with their win
 
 ## Decision
 
-On Windows, the pane's footer draws **`[ 📁 dossier .claude ]`** (the folder's own name when `CLAUDE_CONFIG_DIR` sets another), left of **Réinitialiser**, on both tabs. A press opens the folder in the File Explorer:
+On Windows, the pane's footer draws **`[ 📁 .claude ]`** (the folder's own name when `CLAUDE_CONFIG_DIR` sets another), left of **Réinitialiser**, on both tabs. A press opens the folder in the File Explorer:
 
 - the folder is `CLAUDE_CONFIG_DIR`, set and not empty, else `.claude` in the home folder (`USERPROFILE`, else `HOME`), made an absolute Windows path (slashes, Git Bash's `/c/…`, `~`, a folder relative to the working directory taken);
 - it must be a folder;

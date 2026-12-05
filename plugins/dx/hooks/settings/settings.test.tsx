@@ -1156,7 +1156,7 @@ async function startConfigFolder($: Engine, on: On, options: ConfigFolderOptions
 test("the configuration folder button opens Claude Code's folder in the File Explorer, never naming its settings.json", async ($, on) => {
   const { ran, opened, writes } = await startConfigFolder($, on)
   const pane = await showSettings($)
-  expect(await pane.find({ type: 'Text', text: '[ 📁 dossier .claude ]', in: 'settings:open-config-folder' })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: '[ 📁 .claude ]', in: 'settings:open-config-folder' })).toBeDefined()
   await click(pane, 'settings:open-config-folder')
   expect(ran).toEqual([{ argv: [POWERSHELL, '-NoProfile', '-NonInteractive', '-EncodedCommand', OPEN_COMMAND], cwd: SYSTEM_ROOT }])
   expect(opened).toEqual([CONFIG_FOLDER])
@@ -1171,7 +1171,7 @@ test("the configuration folder button opens Claude Code's folder in the File Exp
 test('the button opens the folder of CLAUDE_CONFIG_DIR when set, named by it', async ($, on) => {
   const { opened } = await startConfigFolder($, on, { configDir: String.raw`D:\claude-config` })
   const pane = await showSettings($)
-  expect(await pane.find({ type: 'Text', text: '[ 📁 dossier claude-config ]', in: 'settings:open-config-folder' })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: '[ 📁 claude-config ]', in: 'settings:open-config-folder' })).toBeDefined()
   await click(pane, 'settings:open-config-folder')
   expect(opened).toEqual([String.raw`D:\claude-config`])
   await pane.unmount()
@@ -1316,5 +1316,59 @@ test('an icon the band leaves out has no glyph to choose', async ($, on) => {
   expect(await pane.find({ type: 'Text', text: 'Recherche' })).toBeUndefined()
   expect(await pane.find({ type: 'Text', text: 'Notes' })).toBeUndefined()
   expect(await pane.find({ type: 'Text', text: 'Réglages' })).toBeDefined()
+  await pane.unmount()
+})
+
+// The id copied on the clipboard of the surface pressed, said in a toast, on
+// every system: the configuration folder's button is drawn on Windows alone.
+test("the id button copies the session's id and says so", async ($, on) => {
+  mock.clock(on, { now: NOW })
+  engine(on, { session: { id: 'abc-123' } })
+  shell(on)
+  const copies: { text: string; surface?: string }[] = []
+  on('ui.copy', (_, e) => {
+    copies.push({ text: e.text, surface: e.surface })
+
+    return { value: { isCopied: true as const } }
+  })
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+
+    return { value: undefined }
+  })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const pane = await showSettings($)
+  expect(await pane.find({ type: 'Text', text: '[ id ]', in: 'settings:copy-session-id' })).toBeDefined()
+  await click(pane, 'settings:copy-session-id')
+  expect(copies).toEqual([{ text: 'abc-123', surface: 'terminal' }])
+  expect(toasts).toEqual(['dx : id de session copié (abc-123)'])
+  // On the other tab too.
+  await click(pane, 'settings:tab-functions')
+  expect(await pane.find({ key: 'settings:copy-session-id' })).toBeDefined()
+  await pane.unmount()
+})
+
+test('an id the clipboard refuses, or one not known, says why in a toast', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const refused = new Set<string>()
+  engine(on, { refused })
+  shell(on)
+  on('ui.copy', () => ({ value: { isCopied: false as const, reason: 'no-clipboard' } }))
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+
+    return { value: undefined }
+  })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const pane = await showSettings($)
+  await click(pane, 'settings:copy-session-id')
+  expect(toasts).toEqual(['dx : copie impossible (no-clipboard)'])
+  refused.add('session.id')
+  await click(pane, 'settings:copy-session-id')
+  expect(toasts.at(-1)).toMatch(/^dx : copie impossible \(id de session inconnu : .*session not ready.*\)$/)
   await pane.unmount()
 })
