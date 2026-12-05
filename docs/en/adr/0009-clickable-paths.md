@@ -18,7 +18,7 @@ Options studied:
 | Option | Pros | Cons |
 |---|---|---|
 | Nothing: paths stay text | Nothing to run | Copying a path to open it |
-| `file:` links in the engine's drawing, opened by the terminal | Nothing to run | What opens is the terminal's choice (ShellExecute in Windows Terminal: a runnable file runs); in herdr, herdr-explorer's preview alone |
+| `file:` links in the engine's drawing, opened by the terminal | Nothing to run | What opens is the terminal's choice (ShellExecute in Windows Terminal: a runnable file runs); in herdr, herdr-explorer's preview or tree alone |
 | Replies drawn by dx, a plain click answered by dx | One click, no terminal involved | The engine's look imitated; a process per click run by dx; runnable checks spread across dx; Windows Terminal still in the way |
 | **`dx-open:` links in the engine's drawing, opened by a herdr plugin** | The engine's own look; dx runs nothing to open a path; the opening, the user's choice and the protection in one place, in Rust, tested | herdr only; ctrl+click; a second plugin to install; `FORCE_HYPERLINK` and Windows Terminal's setting to set by hand |
 

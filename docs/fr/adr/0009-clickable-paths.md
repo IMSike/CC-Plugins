@@ -18,7 +18,7 @@ Options étudiées :
 | Option | Pour | Contre |
 |---|---|---|
 | Rien : les chemins restent du texte | Rien à lancer | Copier un chemin pour l'ouvrir |
-| Des liens `file:` dans le dessin du moteur, ouverts par le terminal | Rien à lancer | Ce qui s'ouvre est le choix du terminal (ShellExecute dans Windows Terminal : un fichier exécutable s'exécute) ; dans herdr, le seul aperçu de herdr-explorer |
+| Des liens `file:` dans le dessin du moteur, ouverts par le terminal | Rien à lancer | Ce qui s'ouvre est le choix du terminal (ShellExecute dans Windows Terminal : un fichier exécutable s'exécute) ; dans herdr, le seul aperçu ou arbre de herdr-explorer |
 | Réponses dessinées par dx, un simple clic traité par dx | Un clic, sans le terminal | L'aspect du moteur imité ; un processus par clic lancé par dx ; les contrôles des exécutables éparpillés dans dx ; Windows Terminal toujours sur le chemin |
 | **Des liens `dx-open:` dans le dessin du moteur, ouverts par un plugin herdr** | L'aspect du moteur lui-même ; dx ne lance rien pour ouvrir un chemin ; l'ouverture, le choix de l'utilisateur et la protection en un seul endroit, en Rust, testé | herdr seulement ; ctrl+clic ; un second plugin à installer ; `FORCE_HYPERLINK` et le réglage de Windows Terminal à poser à la main |
 
