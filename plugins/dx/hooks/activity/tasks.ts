@@ -109,6 +109,21 @@ export function outputOf(result: unknown, id: string): string | undefined {
   return new RegExp(`[A-Za-z]:[\\\\/][^"'<>\\n]*?[\\\\/]${id}\\.output|/[^"'<>\\s]*?/${id}\\.output`).exec(text)?.[0]
 }
 
+// The command a row of a `!` command holds: Claude Code keeps what the person
+// typed as `<bash-input>…</bash-input>`.
+export function bashInputOf(text: string): string | undefined {
+  return /^<bash-input>([\s\S]*?)<\/bash-input>/.exec(text)?.[1]?.trim()
+}
+
+// The background task a row of a `!` command's output names, its output as
+// `<bash-stdout>…</bash-stdout>`: moved to the background (Ctrl+B, or past its
+// timeout), the shell tool writes its id there, `with ID: <id>.` or
+// `(ID: <id>)`, and the file its output goes to.
+export function backgroundedOf(text: string): string | undefined {
+  if (!text.startsWith('<bash-stdout>')) return undefined
+  return /(?:with ID: |\(ID: )([A-Za-z0-9_-]+)[.)]/.exec(text)?.[1]
+}
+
 // A tasks folder known for one session, moved to another: the engine names
 // each session's `<…>/<session>/tasks`, the part before it however it likes.
 // Undefined when `dir` does not end so.

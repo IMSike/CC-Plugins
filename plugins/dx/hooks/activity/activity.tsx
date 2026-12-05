@@ -12,6 +12,8 @@ import { pressBoard } from '../shared/presses'
 import { envValues, isWindows, powershell, systemFolder, systemPath, windowsPowershell } from '../shared/system'
 import { wrappedRows } from './tab-rows'
 import {
+  backgroundedOf,
+  bashInputOf,
   cliAgentUnder,
   ENDED,
   endedTasks,
@@ -29,8 +31,9 @@ import type { ProcessTree } from './tasks'
 
 // What runs beside the main loop: the session's agents, as the engine lists
 // them, and the background shells and monitors. A task is followed from the
-// call that started it; its end comes from the engine (a stop, a notification,
-// the last line it writes in the task's output) or, as a safety net, from the
+// call that started it, or from the rows a `!` command moved to the
+// background left; its end comes from the engine (a stop, a notification, the
+// last line it writes in the task's output) or, as a safety net, from the
 // system's process list, read only when a task is due for a check: soon after
 // it starts (to tell an agent CLI in it), then further and further apart
 // (ADR 0003).
@@ -77,6 +80,9 @@ let tasksDir: { session: string; dir: string } | undefined
 // When the shown task's output was first and last looked for on disk; reset
 // as a task is shown.
 let looked: { since: number; last: number } | undefined
+
+// The command of the last `!` row kept, for the output row that follows it.
+let lastBashInput: string | undefined
 
 // The process list, by the system's own means: on Windows, Windows
 // PowerShell under the system's folder, run from it, so that no
@@ -513,6 +519,25 @@ export function registerActivity(on: On): void {
     if (id !== undefined) await followTask($, id, 'shell', e.command, ran.result).catch(() => undefined)
 
     return ran
+  })
+
+  // A `!` command: Claude Code runs it through its shell tool itself, with no
+  // `tool.call`, then keeps two rows, the command and its output. Moved to the
+  // background, its output names the task: followed as the model's are.
+  on('session.append', { door: 'command' }, async ($, e, next) => {
+    const kept = await next(e)
+    if (e.agentId !== undefined || e.message.type !== 'user') return kept
+    const text = e.message.content.flatMap(block => (block.type === 'text' ? [block.text] : [])).at(-1) ?? ''
+    const command = bashInputOf(text)
+    if (command !== undefined) {
+      lastBashInput = command
+      return kept
+    }
+    const id = backgroundedOf(text)
+    if (id !== undefined) await followTask($, id, 'shell', lastBashInput ?? '', text).catch(() => undefined)
+    lastBashInput = undefined
+
+    return kept
   })
 
   on('tool.call', { tool: 'Monitor' }, async ($, e, next) => {

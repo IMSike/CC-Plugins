@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { cliAgentUnder, endedTasks, hasEndedOutput, outputOf, parsePosixTree, parseWindowsTree, shellOf, tasksDirFor } from './tasks'
+import { backgroundedOf, bashInputOf, cliAgentUnder, endedTasks, hasEndedOutput, outputOf, parsePosixTree, parseWindowsTree, shellOf, tasksDirFor } from './tasks'
 import type { Proc } from './tasks'
 
 const proc = (pid: number, ppid: number, name: string, cmd = name): Proc => ({ pid, ppid, name, cmd })
@@ -75,4 +75,15 @@ test("a task's output says it ended by the last line Claude Code writes", () => 
   expect(hasEndedOutput('listening on 3000\n')).toBe(false)
   expect(hasEndedOutput('[exited with code 0]\nstill going\n')).toBe(false)
   expect(hasEndedOutput('')).toBe(false)
+})
+
+test("a `!` command's rows tell its command, then the background task its output names", () => {
+  expect(bashInputOf('<bash-input> npm run dev </bash-input>')).toBe('npm run dev')
+  expect(bashInputOf('npm run dev')).toBeUndefined()
+  const out = (line: string) => `<bash-stdout>${line}</bash-stdout><bash-stderr></bash-stderr>`
+  expect(backgroundedOf(out('Command was manually backgrounded by user with ID: b7k2x9qa. Output is being written to: C:\T\b7k2x9qa.output.'))).toBe('b7k2x9qa')
+  expect(backgroundedOf(out('Command did not complete within its 120s timeout and was moved to the background (ID: b3). Output is being written to: /t/b3.output.'))).toBe('b3')
+  expect(backgroundedOf(out('ready'))).toBeUndefined()
+  // The model's words, not the shell tool's row.
+  expect(backgroundedOf('Command running in background with ID: b1. Output is being written to: /t/b1.output.')).toBeUndefined()
 })

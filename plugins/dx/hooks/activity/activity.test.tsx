@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import type { PromptSubmitInput } from 'claude-code'
+import type { PromptSubmitInput, SessionAppendInput } from 'claude-code'
 
 import { TERMINAL } from '../shared/crew'
 import { BAND, click, engine, NOTES_PANE, NOW, OUTPUT, PANE, SETTINGS_PANE, shell, TASKS } from '../shared/testing'
@@ -26,6 +26,41 @@ test("a background shell's icon opens its command and output, and closes them", 
   await click(ui, 'crew-b1')
   expect(panes).toEqual([])
   await ui.unmount()
+})
+
+// A command the person ran with `!` and moved to the background: no
+// `tool.call`, the two rows Claude Code keeps tell the task, its command and
+// its output file.
+test('a `!` command moved to the background gets its icon, which opens its terminal', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  engine(on, { files: OUTPUT })
+  const panes = shell(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const append = ($.session as unknown as { append: (e: SessionAppendInput) => Promise<unknown> }).append
+  const row = (uuid: string, text: string, agentId?: string) =>
+    append({ message: { type: 'user', role: 'user', content: [{ type: 'text', text }] }, door: 'command', origin: { kind: 'composer' }, uuid, agentId })
+  const temp = String.raw`C:\Users\dev\AppData\Local\Temp`
+  const stdout = (id: string) =>
+    `<bash-stdout>Command was manually backgrounded by user with ID: ${id}. Output is being written to: ${temp}${TASKS.replace(/\//g, '\\')}\\${id}.output.</bash-stdout><bash-stderr></bash-stderr>`
+
+  // A subagent's rows, or a command that ended in the foreground: no task.
+  await row('u1', '<bash-input>npm run dev</bash-input>', 'a1')
+  await row('u2', stdout('b9'), 'a1')
+  await row('u3', '<bash-input>ls</bash-input>')
+  await row('u4', '<bash-stdout>README.md</bash-stdout><bash-stderr></bash-stderr>')
+  await row('u5', '<bash-input>npm run dev</bash-input>')
+  await row('u6', stdout('b1'))
+
+  const ui = await $.ui.mount(BAND)
+  expect(await ui.find({ key: 'crew-b9' })).toBeUndefined()
+  await click(ui, 'crew-b1')
+  expect(panes).toEqual(['dx-panel'])
+  await ui.unmount()
+
+  const pane = await $.ui.mount(PANE)
+  expect((await pane.find({ type: 'Text', text: /^npm run dev$/ }))?.props.bold).toBe(true)
+  expect(await pane.find({ type: 'Text', text: /^listening on 3000$/ })).toBeDefined()
+  await pane.unmount()
 })
 
 // The rule under the command tells how long the task has run, counted while
