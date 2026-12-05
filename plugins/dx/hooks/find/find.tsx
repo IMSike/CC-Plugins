@@ -35,8 +35,8 @@ const DRAW_WAIT_MS = 1000
 // too.
 const search = atom({ plugin: 'dx', key: 'search' } as const, NO_SEARCH, { shape: SEARCH_SHAPE })
 // Bumped as the rows read may change, so the hit list follows the
-// conversation: at each turn's end while the search is open, at each
-// compaction, and as the search is shown.
+// conversation: at each turn's end and each `/compact` while the search is
+// open, and as the search is shown.
 const rev = atom({ plugin: 'dx', key: 'searchRev' } as const, 0, { shape: SEARCH_REV_SHAPE })
 
 type Hit = {
@@ -363,10 +363,15 @@ export function registerFind(on: On): void {
     return result
   })
 
-  // A compaction swaps the stored rows: the next search reads them again.
-  on('session.compact', async ($, e, next) => {
+  // A `/compact` swaps the stored rows: the next search reads them again,
+  // while the search is open (shown, it reads them anyway). Heard at the
+  // command, not at `session.compact`: Claude Code's built-in sec-default mod,
+  // seated outermost where there are managed settings, sends that event on
+  // past every plugin a person installs. A compaction within a turn is read at
+  // the turn's end (endFindTurn).
+  on('command.run', { command: 'compact' }, async ($, e, next) => {
     const result = await next(e)
-    await update($, rev, n => n + 1)
+    if ((await read($, search)).isOpen) await update($, rev, n => n + 1)
     return result
   })
 

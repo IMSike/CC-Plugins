@@ -408,11 +408,11 @@ test("the person's messages are marked when the whole conversation is searched",
   await ui.unmount()
 })
 
-test('the rows are read again as a turn ends while the search is open, and at a compaction', async ($, on) => {
+test('the rows are read again as a turn ends while the search is open, and at a /compact', async ($, on) => {
   const rows = [...ROWS]
   engine(on, false, rows)
   on('turn.complete', (_, e) => ({ text: e.answer }))
-  on('session.compact', (_, e) => ({ messages: e.messages }))
+  on('command.run', { command: 'compact' }, () => ({ text: '' }))
 
   await find($, 'foo')
   let ui = await $.ui.mount(PANE)
@@ -426,8 +426,7 @@ test('the rows are read again as a turn ends while the search is open, and at a 
   await ui.unmount()
 
   rows.push({ role: 'assistant', text: 'A last foo.', toolUses: [], uuid: 'a4' })
-  // The test kit takes the event's whole input, where a mod's call gives less.
-  await $.session.compact({ trigger: 'manual', messages: [{ role: 'assistant', text: 'Résumé.', toolUses: [], uuid: 'c1' }] } as never)
+  await $.command.run({ command: 'compact', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 120 } })
   ui = await $.ui.mount(PANE)
   expect(await ui.find({ type: 'Text', text: /\/ 5/ })).toBeDefined()
   await ui.unmount()
