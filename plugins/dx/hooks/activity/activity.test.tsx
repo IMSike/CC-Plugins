@@ -165,6 +165,32 @@ test('a `!` command in the foreground leaves the border as it ends, or as its ou
   expect(await icon('b8')).toBe(false)
 })
 
+test('a `!` command in the foreground stays while its output file cannot be read a moment', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const files: Record<string, string> = { [`${TASKS}/b7.output`]: '' }
+  const refused = new Set<string>()
+  engine(on, { files, mtimes: { [`${TASKS}/b7.output`]: NOW }, refused })
+  shell(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const icon = async () => {
+    const ui = await $.ui.mount(BAND)
+    const found = await ui.find({ key: 'crew-b7' })
+    await ui.unmount()
+    return found !== undefined
+  }
+
+  await (await $.ui.mount(hint('a:inner'))).unmount()
+  await clock.advance(3000)
+  expect(await icon()).toBe(true)
+  refused.add('fs.stat')
+  await clock.advance(3000)
+  expect(await icon()).toBe(true)
+  refused.delete('fs.stat')
+  delete files[`${TASKS}/b7.output`]
+  await clock.advance(3000)
+  expect(await icon()).toBe(false)
+})
+
 // A shell call of Claude's or a subagent's writes a file of its own in the
 // same folder while it runs: which is the command's is not told then, nor
 // while two files fit.

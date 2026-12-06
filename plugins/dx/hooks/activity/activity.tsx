@@ -456,7 +456,8 @@ async function checkOutputs($: EngineInterface): Promise<void> {
       const path = task.output ?? (task.session === undefined ? undefined : knownOutput(task.id, task.session))
       if (path === undefined) return
       const stat = await $.fs.stat(path).catch(() => undefined)
-      if (stat === undefined && task.isForeground === true) done.add(task.id)
+      // A stat that fails (a file held a moment) is no end: the file gone is.
+      if (stat === undefined && task.isForeground === true && !(await $.fs.exists(path).catch(() => true))) done.add(task.id)
       if (stat?.kind !== 'file') return
       seen.set(task.id, stat.size)
       if (stat.size !== outputSizes.get(task.id) || stat.size === task.size) return

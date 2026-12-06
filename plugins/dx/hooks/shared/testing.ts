@@ -57,7 +57,8 @@ type EngineOptions = {
   fiveHour?: boolean
   // Calls refused, as by a session not there yet; `store.set <key>`, the
   // store's writes under that key; `fs.read`, the reads of the files above,
-  // as of one over 4 MiB; `fs.list`, every listing.
+  // as of one over 4 MiB; `fs.list`, every listing; `fs.stat`, the stats of
+  // the files above, as of one held by another process.
   refused?: ReadonlySet<string>
   // `session.id` and its start, which a test changes as a `/clear` does.
   session?: { id: string; startedAt?: number }
@@ -180,6 +181,7 @@ export function engine(on: On, options: EngineOptions = {}) {
     const size = kind === 'file' ? (Object.entries(files).find(([end]) => path.endsWith(end))?.[1].length ?? 0) : 0
     // Where the path lands, when asked: the path itself, no link being simulated.
     const realPath = e.resolve ? { realPath: windowsPath(e.path) } : {}
+    if (kind === 'file' && refused.has('fs.stat')) return { deny: 'EBUSY' }
     return kind === undefined ? { deny: 'ENOENT' } : { value: { kind, size, mtimeMs, isLink: false, ...realPath } }
   })
   on('session.usage', (_, e) => ({
