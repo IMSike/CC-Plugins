@@ -297,6 +297,18 @@ async function followTask(
   await update($, activity, value => (value.tasks.some(one => one.id === id) ? value : { ...value, tasks: [...value.tasks, task] }))
 }
 
+// A shell tool's call returned (Bash, PowerShell): the background task it
+// started, if any, followed from now on.
+async function followShellCall(
+  $: EngineInterface,
+  ran: { deny?: unknown; isError?: boolean; result?: unknown },
+  command: unknown,
+): Promise<void> {
+  const result = ran.result as { backgroundTaskId?: unknown } | undefined
+  const id = ran.deny === undefined && ran.isError !== true ? result?.backgroundTaskId : undefined
+  if (typeof id === 'string') await followTask($, id, 'shell', typeof command === 'string' ? command : '', ran.result).catch(() => undefined)
+}
+
 // Matches each `!` command seen running in the foreground to its output
 // file: the newest shell output of the session's tasks folder that no task
 // follows, none matched before, no older than the command. Followed as a
@@ -622,8 +634,7 @@ export function registerActivity(on: On): void {
 
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const ran = await next(e)
-    const id = ran.deny === undefined && !ran.isError ? ran.result?.backgroundTaskId : undefined
-    if (id !== undefined) await followTask($, id, 'shell', e.command, ran.result).catch(() => undefined)
+    await followShellCall($, ran, e.command)
 
     return ran
   })
@@ -634,10 +645,7 @@ export function registerActivity(on: On): void {
   // `command` and `backgroundTaskId` are read where Bash's are, checked first.
   on('tool.call', { tool: /^PowerShell$/ }, async ($, e, next) => {
     const ran = await next(e)
-    const result = ran.result as { backgroundTaskId?: string } | undefined
-    const id = ran.deny === undefined && !ran.isError ? result?.backgroundTaskId : undefined
-    const command = (e as { command?: unknown }).command
-    if (id !== undefined) await followTask($, id, 'shell', typeof command === 'string' ? command : '', ran.result).catch(() => undefined)
+    await followShellCall($, ran, (e as { command?: unknown }).command)
 
     return ran
   })
