@@ -629,8 +629,10 @@ export function registerActivity(on: On): void {
   })
 
   // The PowerShell tool, where Claude Code offers it in place of Bash: its
-  // tasks are followed as Bash's. Cast: the declarations name no such tool.
-  on('tool.call', { tool: 'PowerShell' }, async ($, e, next) => {
+  // tasks are followed as Bash's. The declarations name the tool but type
+  // neither its input nor its result: it is matched by a pattern, and its
+  // `command` and `backgroundTaskId` are read where Bash's are, checked first.
+  on('tool.call', { tool: /^PowerShell$/ }, async ($, e, next) => {
     const ran = await next(e)
     const result = ran.result as { backgroundTaskId?: string } | undefined
     const id = ran.deny === undefined && !ran.isError ? result?.backgroundTaskId : undefined

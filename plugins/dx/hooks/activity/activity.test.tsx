@@ -170,7 +170,7 @@ test("a PowerShell tool's background task gets its icon", async ($, on) => {
   mock.clock(on, { now: NOW })
   engine(on, { files: OUTPUT })
   shell(on)
-  on('tool.call', { tool: 'PowerShell' }, () => ({ result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'b1' } as never }))
+  on('tool.call', { tool: /^PowerShell$/ }, () => ({ result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'b1' } as never }))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.tool.call({ tool: 'PowerShell', command: 'npm run dev', run_in_background: true } as never)
 
