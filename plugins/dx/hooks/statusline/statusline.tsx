@@ -9,11 +9,11 @@ import { seeFullscreen } from '../rdp/rdp'
 import { toggleSettings } from '../settings/settings'
 import { cellWidth } from '../shared/cell-width'
 import { crewItems, crewLabel, crewWidth, isWorking, SPIN_MS, SPINNER } from '../shared/crew'
-import { clientKey, recordFault } from '../shared/faults'
 import { clockTime, elapsed, errorText } from '../shared/format'
 import { dayUnitOf, DIM_TEXT, HEAT, HELD_SETTINGS, SETTINGS_SHAPE, SPEED_FACTORS, THEME_FRAME, THEME_FRAME_HEX, thresholdsOf } from '../shared/options'
 import { everyRefresh } from '../shared/pace'
 import { homeFolder } from '../shared/system'
+import { clientKey, recordFault } from './faults'
 import {
   compactNumber,
   countdown,
@@ -288,7 +288,7 @@ export function registerStatusline(on: On): void {
   })
 
   // A frame piece or a gauge of the band unmounted by the engine (an overrun,
-  // a throw): drawn again under a new key (../shared/faults), the engine's
+  // a throw): drawn again under a new key (./faults), the engine's
   // reason no longer left in its place. The redraw is asked for: the engine
   // draws nothing again for a `Client` born in the redraw that answered a
   // fault.
