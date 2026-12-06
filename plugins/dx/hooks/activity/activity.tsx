@@ -521,6 +521,18 @@ export function registerActivity(on: On): void {
     return ran
   })
 
+  // The PowerShell tool, where Claude Code offers it in place of Bash: its
+  // tasks are followed as Bash's. Cast: the declarations name no such tool.
+  on('tool.call', { tool: 'PowerShell' }, async ($, e, next) => {
+    const ran = await next(e)
+    const result = ran.result as { backgroundTaskId?: string } | undefined
+    const id = ran.deny === undefined && !ran.isError ? result?.backgroundTaskId : undefined
+    const command = (e as { command?: unknown }).command
+    if (id !== undefined) await followTask($, id, 'shell', typeof command === 'string' ? command : '', ran.result).catch(() => undefined)
+
+    return ran
+  })
+
   // A `!` command: Claude Code runs it through its shell tool itself, with no
   // `tool.call`, then keeps two rows, the command and its output. Moved to the
   // background, its output names the task: followed as the model's are.

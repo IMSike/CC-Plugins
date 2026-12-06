@@ -73,7 +73,12 @@ function descendants(procs: readonly Proc[], root: number): Proc[] {
   return out
 }
 
-export const SHELLS = new Set(['bash.exe', 'bash', 'sh', 'sh.exe', 'zsh', 'cmd.exe'])
+// The shells a task runs in, the PowerShell tool's included.
+const COMMAND_SHELLS = ['bash.exe', 'bash', 'sh', 'sh.exe', 'zsh', 'cmd.exe']
+export const SHELLS = new Set([...COMMAND_SHELLS, 'powershell.exe', 'pwsh.exe', 'pwsh'])
+// Those passed over under a task's shell as an agent CLI is looked for: a
+// PowerShell there may be what launches one (`cursor-agent.ps1`).
+const PASSED_OVER = new Set(COMMAND_SHELLS)
 
 // The share of a command's words its shell's command line must hold.
 const MIN_MATCH = 0.6
@@ -96,7 +101,7 @@ export function shellOf(command: string, shells: readonly Proc[]): Proc | undefi
 // The agent CLI running somewhere under a shell, from the processes alone.
 export function cliAgentUnder(procs: readonly Proc[], shell: number): CliAgent | undefined {
   for (const proc of descendants(procs, shell)) {
-    if (SHELLS.has(proc.name)) continue
+    if (PASSED_OVER.has(proc.name)) continue
     if (proc.name === 'claude.exe' || proc.name === 'claude' || proc.cmd.includes('@anthropic-ai/claude-code')) return 'claude'
     if (/cursor-agent/i.test(proc.cmd)) return 'cursor'
   }

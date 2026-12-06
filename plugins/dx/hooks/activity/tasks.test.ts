@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { backgroundedOf, bashInputOf, cliAgentUnder, endedTasks, hasEndedOutput, outputOf, parsePosixTree, parseWindowsTree, shellOf, tasksDirFor } from './tasks'
+import { backgroundedOf, bashInputOf, cliAgentUnder, endedTasks, hasEndedOutput, outputOf, parsePosixTree, parseWindowsTree, SHELLS, shellOf, tasksDirFor } from './tasks'
 import type { Proc } from './tasks'
 
 const proc = (pid: number, ppid: number, name: string, cmd = name): Proc => ({ pid, ppid, name, cmd })
@@ -86,4 +86,9 @@ test("a `!` command's rows tell its command, then the background task its output
   expect(backgroundedOf(out('ready'))).toBeUndefined()
   // The model's words, not the shell tool's row.
   expect(backgroundedOf('Command running in background with ID: b1. Output is being written to: /t/b1.output.')).toBeUndefined()
+})
+
+test("the PowerShell tool's shell is one a task runs in", () => {
+  expect(SHELLS.has('powershell.exe')).toBe(true)
+  expect(SHELLS.has('pwsh')).toBe(true)
 })

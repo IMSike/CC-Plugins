@@ -63,6 +63,20 @@ test('a `!` command moved to the background gets its icon, which opens its termi
   await pane.unmount()
 })
 
+// The PowerShell tool, where Claude Code offers it: its tasks followed as Bash's.
+test("a PowerShell tool's background task gets its icon", async ($, on) => {
+  mock.clock(on, { now: NOW })
+  engine(on, { files: OUTPUT })
+  shell(on)
+  on('tool.call', { tool: 'PowerShell' }, () => ({ result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'b1' } as never }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'PowerShell', command: 'npm run dev', run_in_background: true } as never)
+
+  const ui = await $.ui.mount(BAND)
+  expect(await ui.find({ key: 'crew-b1' })).toBeDefined()
+  await ui.unmount()
+})
+
 // The rule under the command tells how long the task has run, counted while
 // the pane shows it, and stops counting once the task has ended.
 test("a shell's terminal tells how long it has run, then that it ended", async ($, on) => {
