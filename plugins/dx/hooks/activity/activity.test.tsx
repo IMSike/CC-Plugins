@@ -165,6 +165,22 @@ test('a `!` command in the foreground leaves the border as it ends, or as its ou
   expect(await icon('b8')).toBe(false)
 })
 
+test('a `!` command seen while the session id cannot be read is given up in time', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const refused = new Set(['session.id'])
+  engine(on, { files: { [`${TASKS}/b7.output`]: '' }, mtimes: { [`${TASKS}/b7.output`]: NOW }, refused })
+  shell(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  await (await $.ui.mount(hint('a:inner'))).unmount()
+  await clock.advance(12_000)
+  refused.delete('session.id')
+  await clock.advance(3000)
+  const ui = await $.ui.mount(BAND)
+  expect(await ui.find({ key: 'crew-b7' })).toBeUndefined()
+  await ui.unmount()
+})
+
 test('a `!` command in the foreground stays while its output file cannot be read a moment', async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
   const files: Record<string, string> = { [`${TASKS}/b7.output`]: '' }

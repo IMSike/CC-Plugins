@@ -97,9 +97,19 @@ const foreground = new Map<string, number>()
 // given up (ended before the tick).
 const FOREGROUND_MS = 10_000
 // The output files matched to a `!` command once: never matched again; and
-// the calls seen, never looked for again as their hint is drawn anew.
+// the calls seen, never looked for again as their hint is drawn anew. The
+// latest SEEN_KEPT of each are kept, the session's commands being endless.
 const matchedOutputs = new Set<string>()
 const bangCalls = new Set<string>()
+const SEEN_KEPT = 100
+
+function remember(seen: Set<string>, id: string): void {
+  seen.add(id)
+  for (const old of seen) {
+    if (seen.size <= SEEN_KEPT) break
+    seen.delete(old)
+  }
+}
 // The shell tool calls running (Bash, PowerShell), the main conversation's
 // and its subagents': each writes an output file to the session's tasks
 // folder while it runs, as a `!` command does.
@@ -334,8 +344,10 @@ async function followShellCall(
 async function matchForeground($: EngineInterface): Promise<void> {
   if (foreground.size === 0) return
   const now = await $.clock.now()
+  // Given up, whether a file can be looked for or not.
+  for (const [call, seenAt] of foreground) if (now - seenAt >= FOREGROUND_MS) foreground.delete(call)
   const session = await sessionId($)
-  if (session === undefined) return
+  if (session === undefined || foreground.size === 0) return
   const known = knownDir(session)
   const dirs = known !== undefined ? [known] : ((await sessionTasksDirs($, session)) ?? [])
   const { tasks } = await read($, activity)
@@ -356,12 +368,9 @@ async function matchForeground($: EngineInterface): Promise<void> {
   for (const [call, seenAt] of foreground) {
     const fits = candidates.filter(one => one.mtimeMs >= seenAt - FOREGROUND_MS && !matchedOutputs.has(one.id))
     const found = shellCalls === 0 && fits.length === 1 ? fits[0] : undefined
-    if (found === undefined) {
-      if (now - seenAt >= FOREGROUND_MS) foreground.delete(call)
-      continue
-    }
+    if (found === undefined) continue
     foreground.delete(call)
-    matchedOutputs.add(found.id)
+    remember(matchedOutputs, found.id)
     tasksDir = { session, dir: found.dir }
     await followTask($, found.id, 'shell', '', `${found.dir}/${found.id}.output`, true)
   }
@@ -673,7 +682,7 @@ export function registerActivity(on: On): void {
   on('ui.render', { component: 'ToolProgress' }, async ($, e, next) => {
     const call = e.props.tool_use_id
     if (isBangCall(call) && !bangCalls.has(call)) {
-      bangCalls.add(call)
+      remember(bangCalls, call)
       foreground.set(call, await $.clock.now())
     }
 
