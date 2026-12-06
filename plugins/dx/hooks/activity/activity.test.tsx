@@ -1,4 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
+import type { Engine } from 'claude-code/testing'
 import type { PromptSubmitInput, SessionAppendInput } from 'claude-code'
 
 import { TERMINAL } from '../shared/crew'
@@ -61,6 +62,107 @@ test('a `!` command moved to the background gets its icon, which opens its termi
   expect((await pane.find({ type: 'Text', text: /^npm run dev$/ }))?.props.bold).toBe(true)
   expect(await pane.find({ type: 'Text', text: /^listening on 3000$/ })).toBeDefined()
   await pane.unmount()
+})
+
+// A `!` command running in the foreground: the hint drawn under it carries a
+// call id of its own (`…:inner`), its output file is the newest shell output
+// of the session's tasks folder. Its command is told once it leaves the
+// foreground.
+const hint = (id: string) =>
+  ({
+    plugin: 'dx',
+    component: 'ToolProgress',
+    requestId: `p-${id}`,
+    surface: 'terminal',
+    props: { tool_use_id: id, kind: 'background_hint', hint: '(ctrl+b to run in background)' },
+  }) as const
+const bashRows = ($: Engine) => {
+  const append = ($.session as unknown as { append: (e: SessionAppendInput) => Promise<unknown> }).append
+  return (uuid: string, text: string) =>
+    append({ message: { type: 'user', role: 'user', content: [{ type: 'text', text }] }, door: 'command', origin: { kind: 'composer' }, uuid })
+}
+
+test('a `!` command in the foreground gets its icon, its command told as it moves to the background', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const files: Record<string, string> = { [`${TASKS}/b6.output`]: 'old\n', [`${TASKS}/b7.output`]: 'compiling\n' }
+  // b6: an output older than the command, not its own.
+  engine(on, { files, mtimes: { [`${TASKS}/b6.output`]: NOW - 60_000, [`${TASKS}/b7.output`]: NOW - 2000 } })
+  const panes = shell(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const row = bashRows($)
+
+  // A model's call draws the same hint: not a `!` command.
+  const model = await $.ui.mount(hint('toolu_01'))
+  await model.unmount()
+  await clock.advance(3000)
+  const none = await $.ui.mount(BAND)
+  expect(await none.find({ key: 'crew-b7' })).toBeUndefined()
+  await none.unmount()
+
+  const drawn = await $.ui.mount(hint('3f2a:inner'))
+  await drawn.unmount()
+  await clock.advance(3000)
+  const ui = await $.ui.mount(BAND)
+  expect(await ui.find({ key: 'crew-b6' })).toBeUndefined()
+  expect((await ui.find({ key: 'crew-b7' }))?.type).toBeDefined()
+  await click(ui, 'crew-b7')
+  expect(panes).toEqual(['dx-panel'])
+  await ui.unmount()
+
+  const pane = await $.ui.mount(PANE)
+  expect(await pane.find({ type: 'Text', text: /^\(commande ! au premier plan/ })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: /^compiling$/ })).toBeDefined()
+  await pane.unmount()
+
+  // Moved to the background (Ctrl+B): the same task, its command now known.
+  await row('u1', '<bash-input>npm run build</bash-input>')
+  await row('u2', '<bash-stdout>Command was manually backgrounded by user with ID: b7. Output is being written to: x</bash-stdout>')
+  await clock.advance(1000)
+  const told = await $.ui.mount(PANE)
+  expect((await told.find({ type: 'Text', text: /^npm run build$/ }))?.props.bold).toBe(true)
+  await told.unmount()
+
+  // In the background, its file no longer means it ended.
+  delete files[`${TASKS}/b7.output`]
+  await clock.advance(3000)
+  const kept = await $.ui.mount(BAND)
+  expect(await kept.find({ key: 'crew-b7' })).toBeDefined()
+  await kept.unmount()
+})
+
+test('a `!` command in the foreground leaves the border as it ends, or as its output file goes', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const files: Record<string, string> = { [`${TASKS}/b7.output`]: '' }
+  const mtimes: Record<string, number> = { [`${TASKS}/b7.output`]: NOW }
+  engine(on, { files, mtimes })
+  shell(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const row = bashRows($)
+  const icon = async (id: string) => {
+    const ui = await $.ui.mount(BAND)
+    const found = await ui.find({ key: `crew-${id}` })
+    await ui.unmount()
+    return found !== undefined
+  }
+
+  // Ended: its two rows.
+  await (await $.ui.mount(hint('a:inner'))).unmount()
+  await clock.advance(3000)
+  expect(await icon('b7')).toBe(true)
+  await row('u1', '<bash-input>ls</bash-input>')
+  await row('u2', '<bash-stdout>README.md</bash-stdout><bash-stderr></bash-stderr>')
+  expect(await icon('b7')).toBe(false)
+
+  // Interrupted: no row, its output file deleted.
+  delete files[`${TASKS}/b7.output`]
+  files[`${TASKS}/b8.output`] = ''
+  mtimes[`${TASKS}/b8.output`] = NOW + 3000
+  await (await $.ui.mount(hint('b:inner'))).unmount()
+  await clock.advance(3000)
+  expect(await icon('b8')).toBe(true)
+  delete files[`${TASKS}/b8.output`]
+  await clock.advance(3000)
+  expect(await icon('b8')).toBe(false)
 })
 
 // The PowerShell tool, where Claude Code offers it: its tasks followed as Bash's.

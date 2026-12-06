@@ -18,30 +18,34 @@ import {
   ENDED,
   endedTasks,
   hasEndedOutput,
+  isBangCall,
   outputOf,
   parsePosixTree,
   parseWindowsTree,
   POSIX_TREE,
   SHELLS,
   shellOf,
+  shellOutputId,
   tasksDirFor,
   WINDOWS_TREE,
 } from './tasks'
 import type { ProcessTree } from './tasks'
 
 // What runs beside the main loop: the session's agents, as the engine lists
-// them, and the background shells and monitors. A task is followed from the
-// call that started it, or from the rows a `!` command moved to the
-// background left; its end comes from the engine (a stop, a notification, the
-// last line it writes in the task's output) or, as a safety net, from the
-// system's process list, read only when a task is due for a check: soon after
-// it starts (to tell an agent CLI in it), then further and further apart
-// (ADR 0003).
+// them, the background shells and monitors, and the `!` commands running in
+// the foreground. A task is followed from the call that started it, from the
+// hint drawn under a `!` command and its output file, or from the rows a `!`
+// command moved to the background left; its end comes from the engine (a
+// stop, a notification, the last line it writes in the task's output, a
+// foreground command's output file deleted or its last row) or, as a safety
+// net, from the system's process list, read only when a task is due for a
+// check: soon after it starts (to tell an agent CLI in it), then further and
+// further apart (ADR 0003).
 
 // The agents and the tasks followed, drawn on the band's bottom border. The
 // band (../statusline) declares its own atom, as the engine's scan of state
 // writes reads its key in the file itself, with this shape.
-export const ACTIVITY_SHAPE = 'activity-4'
+export const ACTIVITY_SHAPE = 'activity-5'
 const activity = atom({ plugin: 'dx', key: 'activity' } as const, { agents: [], tasks: [] } as Activity, { shape: ACTIVITY_SHAPE })
 
 // The task shown in the terminal pane, its output read and its running time
@@ -84,6 +88,23 @@ let looked: { since: number; last: number } | undefined
 // The command of the last `!` row kept, for the output row that follows it.
 let lastBashInput: string | undefined
 
+// `!` commands drawn running in the foreground, not yet matched to their
+// output file: when each was first seen, by its call id. A drawing may not
+// write the state, so the next tick looks for their files.
+const foreground = new Map<string, number>()
+// How long a `!` command seen runs before its hint is drawn, at most: its
+// output file is no older. Past it, a command whose file was not found is
+// given up (ended before the tick).
+const FOREGROUND_MS = 10_000
+// The output files matched to a `!` command once: never matched again; and
+// the calls seen, never looked for again as their hint is drawn anew.
+const matchedOutputs = new Set<string>()
+const bangCalls = new Set<string>()
+// What a `!` command in the foreground shows in place of its command, which
+// Claude Code tells only once the command ends or is moved to the background.
+const FOREGROUND_TAB = 'commande !'
+const FOREGROUND_COMMAND = '(commande ! au premier plan : son texte apparaît à sa fin ou en arrière-plan)'
+
 // The process list, by the system's own means: on Windows, Windows
 // PowerShell under the system's folder, run from it, so that no
 // `powershell.exe` of the session's folder or the `PATH` runs instead (its
@@ -118,9 +139,14 @@ async function sessionId($: EngineInterface): Promise<string | undefined> {
 // A task's output file in the folder known, moved to its session's after a
 // `/clear`; undefined while none is known.
 function knownOutput(id: string, session: string): string | undefined {
-  if (tasksDir === undefined) return undefined
-  const dir = tasksDir.session === session ? tasksDir.dir : tasksDirFor(tasksDir.dir, tasksDir.session, session)
+  const dir = knownDir(session)
   return dir === undefined ? undefined : `${dir}/${id}.output`
+}
+
+// The tasks folder known, moved to the session's after a `/clear`.
+function knownDir(session: string): string | undefined {
+  if (tasksDir === undefined) return undefined
+  return tasksDir.session === session ? tasksDir.dir : tasksDirFor(tasksDir.dir, tasksDir.session, session)
 }
 
 // Windows' own temporary folder, `temp` in the system folder, as Node.js
@@ -130,18 +156,15 @@ async function windowsTemp($: EngineInterface): Promise<string | undefined> {
   return folder === undefined ? undefined : systemPath(folder, 'temp')
 }
 
-// A task's output file found on disk: `<id>.output` in its session's
-// `<session>/tasks` under whichever folder of `<temp>/claude` holds it,
-// whatever that one's name (the project's directory encoded, for older
-// sessions; an id of the engine's own since). Should two hold it, the newest.
-// The file alone tells the folder: a session resumed across that change has
-// both, the older never written again. Found, the folder is kept as known,
-// in place of one known before. `<temp>` as Claude Code takes it:
-// `CLAUDE_CODE_TMPDIR`, else the system's temporary folder as Node.js finds
-// it (`TEMP`, `TMP`, then `temp` in the system folder on Windows; `TMPDIR`,
-// `TMP`, `TEMP`, then `/tmp` elsewhere), a variable that cannot be read
-// passed over. Whether `<temp>/claude` could be listed.
-async function findOutput($: EngineInterface, id: string, session: string): Promise<{ path?: string; hasFolder: boolean }> {
+// The tasks folders a session may have: `<session>/tasks` under each folder
+// of `<temp>/claude`, whatever that one's name (the project's directory
+// encoded, for older sessions; an id of the engine's own since). `<temp>` as
+// Claude Code takes it: `CLAUDE_CODE_TMPDIR`, else the system's temporary
+// folder as Node.js finds it (`TEMP`, `TMP`, then `temp` in the system folder
+// on Windows; `TMPDIR`, `TMP`, `TEMP`, then `/tmp` elsewhere), a variable
+// that cannot be read passed over. Undefined when `<temp>/claude` cannot be
+// listed.
+async function sessionTasksDirs($: EngineInterface, session: string): Promise<string[] | undefined> {
   const windows = await isWindows($).catch(() => false)
   const temps = await envValues(
     windows
@@ -149,18 +172,26 @@ async function findOutput($: EngineInterface, id: string, session: string): Prom
       : [$.env.get('CLAUDE_CODE_TMPDIR'), $.env.get('TMPDIR'), $.env.get('TMP'), $.env.get('TEMP')],
   )
   const root = temps.find(value => value !== undefined) ?? (windows ? await windowsTemp($) : '/tmp')
-  if (root === undefined) return { hasFolder: false }
+  if (root === undefined) return undefined
   const claude = `${root.replace(/[\\/]+$/, '')}/claude`
   const entries = await $.fs.list(claude).catch(() => undefined)
-  if (entries === undefined) return { hasFolder: false }
+  return entries?.filter(entry => entry.kind !== 'file').map(entry => `${claude}/${entry.name}/${session}/tasks`)
+}
+
+// A task's output file found on disk: `<id>.output` in whichever of its
+// session's tasks folders holds it (sessionTasksDirs). Should two hold it, the
+// newest. The file alone tells the folder: a session resumed across a change
+// of their names has both, the older never written again. Found, the folder
+// is kept as known, in place of one known before. Whether `<temp>/claude`
+// could be listed.
+async function findOutput($: EngineInterface, id: string, session: string): Promise<{ path?: string; hasFolder: boolean }> {
+  const dirs = await sessionTasksDirs($, session)
+  if (dirs === undefined) return { hasFolder: false }
   const found = await Promise.all(
-    entries
-      .filter(entry => entry.kind !== 'file')
-      .map(async entry => {
-        const dir = `${claude}/${entry.name}/${session}/tasks`
-        const stat = await $.fs.stat(`${dir}/${id}.output`).catch(() => undefined)
-        return stat?.kind === 'file' ? { dir, mtimeMs: stat.mtimeMs } : undefined
-      }),
+    dirs.map(async dir => {
+      const stat = await $.fs.stat(`${dir}/${id}.output`).catch(() => undefined)
+      return stat?.kind === 'file' ? { dir, mtimeMs: stat.mtimeMs } : undefined
+    }),
   )
   let newest: { dir: string; mtimeMs: number } | undefined
   for (const one of found) if (one !== undefined && (newest === undefined || one.mtimeMs > newest.mtimeMs)) newest = one
@@ -222,7 +253,8 @@ function runningTime(view: Pick<TaskView, 'startedAt' | 'countedAt' | 'hasEnded'
 // Reads the shown task's output, and counts its running time, while the
 // panel shows it: the view written again only when what it draws changes,
 // each second under an hour, each minute past it. Once the task is no
-// longer followed, the count stops where it was.
+// longer followed, the count stops where it was. Its command follows the
+// task's: a `!` command's is told once it leaves the foreground.
 async function refreshPane($: EngineInterface): Promise<void> {
   const view = await read($, taskView)
   if (view === null) return
@@ -230,10 +262,12 @@ async function refreshPane($: EngineInterface): Promise<void> {
     await update($, taskView, () => null)
     return
   }
-  const hasEnded = view.hasEnded === true || !(await read($, activity)).tasks.some(task => task.id === view.id)
-  const counted = { countedAt: hasEnded ? view.countedAt : await $.clock.now(), hasEnded }
+  const task = (await read($, activity)).tasks.find(one => one.id === view.id)
+  const hasEnded = view.hasEnded === true || task === undefined
+  const counted = { countedAt: hasEnded ? view.countedAt : await $.clock.now(), hasEnded, command: task?.command ?? view.command }
   const shown = { ...(await paneOutput($, view)), ...counted }
   if (
+    shown.command !== view.command ||
     shown.output !== view.output ||
     shown.isFolderMissing !== view.isFolderMissing ||
     runningTime({ ...view, ...shown }) !== runningTime(view) ||
@@ -246,17 +280,83 @@ async function refreshPane($: EngineInterface): Promise<void> {
 // A task the session started: followed from now on, its output file named by
 // its result, else in the folder known, else found on disk; none found yet,
 // the pane looks for it while it shows the task.
-async function followTask($: EngineInterface, id: string, kind: Task['kind'], command: string, result: unknown): Promise<void> {
+async function followTask(
+  $: EngineInterface,
+  id: string,
+  kind: Task['kind'],
+  command: string,
+  result: unknown,
+  isForeground = false,
+): Promise<void> {
   const session = await sessionId($)
   const output =
     outputOf(result, id) ?? (session === undefined ? undefined : (knownOutput(id, session) ?? (await findOutput($, id, session)).path))
   const now = await $.clock.now()
   const due = now + (CHECKS_MS[0] ?? 2000)
-  await update($, activity, value =>
-    value.tasks.some(task => task.id === id)
-      ? value
-      : { ...value, tasks: [...value.tasks, { id, kind, command, startedAt: now, output, session, step: 0, dueAt: due }] },
+  const task: Task = { id, kind, command, startedAt: now, output, session, step: 0, dueAt: due, ...(isForeground ? { isForeground: true } : {}) }
+  await update($, activity, value => (value.tasks.some(one => one.id === id) ? value : { ...value, tasks: [...value.tasks, task] }))
+}
+
+// Matches each `!` command seen running in the foreground to its output
+// file: the newest shell output of the session's tasks folder that no task
+// follows, none matched before, no older than the command. Followed as a
+// shell, its command unknown until a row tells it. A command whose file is
+// not found within FOREGROUND_MS is given up.
+async function matchForeground($: EngineInterface): Promise<void> {
+  if (foreground.size === 0) return
+  const now = await $.clock.now()
+  const session = await sessionId($)
+  if (session === undefined) return
+  const known = knownDir(session)
+  const dirs = known !== undefined ? [known] : ((await sessionTasksDirs($, session)) ?? [])
+  const { tasks } = await read($, activity)
+  const followed = new Set(tasks.map(task => task.id))
+  const oldest = Math.min(...foreground.values()) - FOREGROUND_MS
+  const candidates = (
+    await Promise.all(
+      dirs.map(async dir =>
+        ((await $.fs.list(dir).catch(() => undefined)) ?? []).flatMap(entry => {
+          const id = entry.kind === 'file' ? shellOutputId(entry.name) : undefined
+          return id === undefined || followed.has(id) || matchedOutputs.has(id) || entry.mtimeMs < oldest
+            ? []
+            : [{ id, dir, mtimeMs: entry.mtimeMs }]
+        }),
+      ),
+    )
   )
+    .flat()
+    .sort((a, b) => b.mtimeMs - a.mtimeMs)
+  for (const [call, seenAt] of [...foreground].sort((a, b) => b[1] - a[1])) {
+    const found = candidates.find(one => one.mtimeMs >= seenAt - FOREGROUND_MS && !matchedOutputs.has(one.id))
+    if (found === undefined) {
+      if (now - seenAt >= FOREGROUND_MS) foreground.delete(call)
+      continue
+    }
+    foreground.delete(call)
+    matchedOutputs.add(found.id)
+    tasksDir = { session, dir: found.dir }
+    await followTask($, found.id, 'shell', '', `${found.dir}/${found.id}.output`, true)
+  }
+}
+
+// A `!` command's output row: moved to the background (`id`), its task, whether
+// followed from the foreground or not, now has its command; ended, the tasks
+// still in the foreground are no longer followed.
+async function bangEnded($: EngineInterface, id: string | undefined, command: string, text: string): Promise<void> {
+  foreground.clear()
+  if ((await read($, activity)).tasks.some(task => task.isForeground === true)) {
+    await update($, activity, value => ({
+      ...value,
+      tasks: value.tasks.flatMap(task => {
+        if (task.isForeground !== true) return [task]
+        if (task.id !== id) return []
+        const { isForeground: _, ...rest } = task
+        return [{ ...rest, command: task.command === '' ? command : task.command }]
+      }),
+    }))
+  }
+  // Not followed from the foreground: followed from now on.
+  if (id !== undefined) await followTask($, id, 'shell', command, text)
 }
 
 async function removeTasks($: EngineInterface, ids: ReadonlySet<string>): Promise<void> {
@@ -315,7 +415,9 @@ const outputSizes = new Map<string, number>()
 // a row not drawn) and their process was never found (gone before the first
 // check, its command not matched). A file is read once its size held still
 // from one refresh to the next, and not again until it changes: a task
-// writing all the time is not read, an ended one writes no more.
+// writing all the time is not read, an ended one writes no more. A `!`
+// command still in the foreground has ended once its file is gone: Claude
+// Code deletes it as the command ends (interrupted, it leaves no row saying so).
 async function checkOutputs($: EngineInterface): Promise<void> {
   const { tasks } = await read($, activity)
   const seen = new Map<string, number>()
@@ -326,6 +428,7 @@ async function checkOutputs($: EngineInterface): Promise<void> {
       const path = task.output ?? (task.session === undefined ? undefined : knownOutput(task.id, task.session))
       if (path === undefined) return
       const stat = await $.fs.stat(path).catch(() => undefined)
+      if (stat === undefined && task.isForeground === true) done.add(task.id)
       if (stat?.kind !== 'file') return
       seen.set(task.id, stat.size)
       if (stat.size !== outputSizes.get(task.id) || stat.size === task.size) return
@@ -336,7 +439,7 @@ async function checkOutputs($: EngineInterface): Promise<void> {
   )
   outputSizes.clear()
   for (const [id, size] of seen) outputSizes.set(id, size)
-  if (sizes.size === 0) return
+  if (sizes.size === 0 && done.size === 0) return
   await update($, activity, value => ({
     ...value,
     tasks: value.tasks.flatMap(task => (done.has(task.id) ? [] : [{ ...task, size: sizes.get(task.id) ?? task.size }])),
@@ -350,6 +453,7 @@ async function tick($: EngineInterface): Promise<void> {
     ended.clear()
     await removeTasks($, ids)
   }
+  await matchForeground($)
   await checkOutputs($)
   await checkTasks($)
 }
@@ -363,6 +467,9 @@ async function tick($: EngineInterface): Promise<void> {
 export async function startActivity($: EngineInterface): Promise<void> {
   ended.clear()
   outputSizes.clear()
+  foreground.clear()
+  matchedOutputs.clear()
+  bangCalls.clear()
   await update($, activity, () => ({ agents: [], tasks: [] }))
   await refreshAgents($)
   await everyRefresh($, TICK_MS, async () => (await heldSettings($)).refresh, () => tick($))
@@ -473,7 +580,7 @@ export async function paneTabs(
   const settingsTab = tab('settings', ` ${icon(settingsIcon)}${TITLES.settings} `, current === 'settings', { view: 'settings' })
   const terminals = tasks.map(task => {
     const glyph = task.agent !== undefined ? ROBOT : task.kind === 'monitor' ? monitorIcon : TERMINAL
-    const command = task.command.split('\n')[0] ?? ''
+    const command = task.isForeground === true && task.command === '' ? FOREGROUND_TAB : (task.command.split('\n')[0] ?? '')
     const label = command.length > TAB_COMMAND ? `${command.slice(0, TAB_COMMAND - 1)}…` : command
     return tab(`task-${task.id}`, ` ${icon(glyph)}${label} `, current === 'task' && view?.id === task.id, { task: task.id })
   })
@@ -533,20 +640,34 @@ export function registerActivity(on: On): void {
     return ran
   })
 
+  // A `!` command running in the foreground: the run-in-background hint drawn
+  // under it, a couple of seconds in, carries its call id. The next tick
+  // matches it to its output file (matchForeground).
+  on('ui.render', { component: 'ToolProgress' }, async ($, e, next) => {
+    const call = e.props.tool_use_id
+    if (isBangCall(call) && !bangCalls.has(call)) {
+      bangCalls.add(call)
+      foreground.set(call, await $.clock.now())
+    }
+
+    return next(e)
+  })
+
   // A `!` command: Claude Code runs it through its shell tool itself, with no
-  // `tool.call`, then keeps two rows, the command and its output. Moved to the
-  // background, its output names the task: followed as the model's are.
+  // `tool.call`, then, once it ends or is moved to the background, keeps two
+  // rows, the command and its output. Moved to the background, its output
+  // names the task: followed as the model's are, or on from the foreground.
+  // Ended, the one followed in the foreground is no longer.
   on('session.append', { door: 'command' }, async ($, e, next) => {
     const kept = await next(e)
     if (e.agentId !== undefined || e.message.type !== 'user') return kept
-    const text = e.message.content.flatMap(block => (block.type === 'text' ? [block.text] : [])).at(-1) ?? ''
+    const text = e.message.content.flatMap(block => (block.type === 'text' && typeof block.text === 'string' ? [block.text] : [])).at(-1) ?? ''
     const command = bashInputOf(text)
     if (command !== undefined) {
       lastBashInput = command
       return kept
     }
-    const id = backgroundedOf(text)
-    if (id !== undefined) await followTask($, id, 'shell', lastBashInput ?? '', text).catch(() => undefined)
+    if (text.startsWith('<bash-stdout>')) await bangEnded($, backgroundedOf(text), lastBashInput ?? '', text).catch(() => undefined)
     lastBashInput = undefined
 
     return kept
@@ -606,7 +727,8 @@ export function registerActivity(on: On): void {
     const { Box, Text } = $.ui.resolve(e)
     const { tabs, rows, actions } = await paneTabs($, e, 'task', e.props.bodyColumns)
     const columns = Math.max(10, e.props.bodyColumns)
-    const commandRows = `$ ${view.command}`
+    const command = view.command === '' ? FOREGROUND_COMMAND : view.command
+    const commandRows = `$ ${command}`
       .split('\n')
       .reduce((rows, line) => rows + Math.max(1, Math.ceil(Array.from(line).length / columns)), 0)
     // Under the tabs, their margin and the rule.
@@ -623,7 +745,7 @@ export function registerActivity(on: On): void {
     return (
       <Box flexDirection="column">
         {tabs}
-        <Text wrap="wrap"><Text color="claude" bold>$ </Text><Text bold>{view.command}</Text></Text>
+        <Text wrap="wrap"><Text color="claude" bold>$ </Text><Text bold={view.command !== ''} dimColor={view.command === ''}>{command}</Text></Text>
         <Text dimColor>{rule}</Text>
         {view.lines === null && (
           <Text dimColor>

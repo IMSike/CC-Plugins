@@ -48,8 +48,11 @@ export type Task = {
   id: string
   kind: 'shell' | 'monitor'
   // The command it runs: shown on its tab and in its terminal, and matched to
-  // find its process.
+  // find its process; empty while unknown (a `!` command in the foreground).
   command: string
+  // A `!` command still in the foreground: its command known once it ends or
+  // is moved to the background, its end once its output file is gone.
+  isForeground?: true
   // When the call that started it returned, in `$.clock.now()` milliseconds:
   // its terminal tells how long it has been running.
   startedAt: number

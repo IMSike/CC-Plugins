@@ -167,7 +167,11 @@ export function engine(on: On, options: EngineOptions = {}) {
     const inside = folders(e.path)
     if (inside.length === 0) return { deny: 'ENOENT' }
     const names = new Map(inside.filter(rest => rest !== '').map(rest => [rest.split('/')[0] ?? '', rest.includes('/')]))
-    return { value: [...names].map(([name, isDir]) => ({ name, kind: isDir ? 'dir' : 'file', size: 0, mtimeMs: 0, isLink: false }) as const) }
+    // A file's time as `mtimes` sets it, as fs.stat answers it.
+    const mtimeOf = (name: string) => Object.entries(mtimes).find(([end]) => `${e.path.replace(/\\/g, '/')}/${name}`.endsWith(end))?.[1] ?? 0
+    return {
+      value: [...names].map(([name, isDir]) => ({ name, kind: isDir ? 'dir' : 'file', size: 0, mtimeMs: isDir ? 0 : mtimeOf(name), isLink: false }) as const),
+    }
   })
   on('fs.stat', (_, e) => {
     const path = e.path.replace(/\\/g, '/')

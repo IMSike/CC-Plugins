@@ -129,6 +129,19 @@ export function backgroundedOf(text: string): string | undefined {
   return /(?:with ID: |\(ID: )([A-Za-z0-9_-]+)[.)]/.exec(text)?.[1]
 }
 
+// The call id the engine gives a `!` command's shell: its own, then `:inner`.
+// The run-in-background hint drawn under a running call carries it.
+export function isBangCall(toolUseId: string): boolean {
+  return toolUseId.endsWith(':inner')
+}
+
+// A shell's output file in a tasks folder, by its name: `b` then letters and
+// digits (`b6i1frk0r.output`); an agent's or a monitor's are named otherwise.
+// The task's id, or undefined.
+export function shellOutputId(name: string): string | undefined {
+  return /^(b[a-z0-9]+)\.output$/.exec(name)?.[1]
+}
+
 // A tasks folder known for one session, moved to another: the engine names
 // each session's `<…>/<session>/tasks`, the part before it however it likes.
 // Undefined when `dir` does not end so.

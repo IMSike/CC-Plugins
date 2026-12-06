@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { backgroundedOf, bashInputOf, cliAgentUnder, endedTasks, hasEndedOutput, outputOf, parsePosixTree, parseWindowsTree, SHELLS, shellOf, tasksDirFor } from './tasks'
+import { backgroundedOf, bashInputOf, cliAgentUnder, endedTasks, hasEndedOutput, isBangCall, outputOf, parsePosixTree, parseWindowsTree, SHELLS, shellOf, shellOutputId, tasksDirFor } from './tasks'
 import type { Proc } from './tasks'
 
 const proc = (pid: number, ppid: number, name: string, cmd = name): Proc => ({ pid, ppid, name, cmd })
@@ -86,6 +86,14 @@ test("a `!` command's rows tell its command, then the background task its output
   expect(backgroundedOf(out('ready'))).toBeUndefined()
   // The model's words, not the shell tool's row.
   expect(backgroundedOf('Command running in background with ID: b1. Output is being written to: /t/b1.output.')).toBeUndefined()
+})
+
+test("a `!` command's call and a shell's output file are told by their names", () => {
+  expect(isBangCall('5d2c9e1a-0b7f-4c3e-9a1d-2f6b8e4c7a10:inner')).toBe(true)
+  expect(isBangCall('toolu_01ABC')).toBe(false)
+  expect(shellOutputId('b6i1frk0r.output')).toBe('b6i1frk0r')
+  expect(shellOutputId('a3f2c1.output')).toBeUndefined()
+  expect(shellOutputId('b6i1frk0r.output.tmp')).toBeUndefined()
 })
 
 test("the PowerShell tool's shell is one a task runs in", () => {
