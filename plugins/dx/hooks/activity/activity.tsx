@@ -93,8 +93,8 @@ let lastBashInput: string | undefined
 // write the state, so the next tick looks for their files.
 const foreground = new Map<string, number>()
 // How long a `!` command seen runs before its hint is drawn, at most: its
-// output file is no older. Past it, a command whose file was not found is
-// given up (ended before the tick).
+// output file is no older. Past it, a command not matched to its file is
+// given up (ended, or its file never told apart from another).
 const FOREGROUND_MS = 10_000
 // The output files matched to a `!` command once: never matched again; and
 // the calls seen, never looked for again as their hint is drawn anew. The
@@ -103,6 +103,7 @@ const matchedOutputs = new Set<string>()
 const bangCalls = new Set<string>()
 const SEEN_KEPT = 100
 
+// Adds `id` to `seen`, the oldest dropped past SEEN_KEPT.
 function remember(seen: Set<string>, id: string): void {
   seen.add(id)
   for (const old of seen) {
@@ -110,6 +111,7 @@ function remember(seen: Set<string>, id: string): void {
     seen.delete(old)
   }
 }
+
 // The shell tool calls running (Bash, PowerShell), the main conversation's
 // and its subagents': each writes an output file to the session's tasks
 // folder while it runs, as a `!` command does.
@@ -413,10 +415,10 @@ async function matchForeground($: EngineInterface): Promise<void> {
 async function bangEnded($: EngineInterface, id: string | undefined, command: string, text: string): Promise<void> {
   foreground.clear()
   const { tasks } = await read($, activity)
-  const ended = new Set(tasks.flatMap(task => (task.isForeground === true && task.id !== id ? [task.id] : [])))
+  const dropped = new Set(tasks.flatMap(task => (task.isForeground === true && task.id !== id ? [task.id] : [])))
   // Its terminal, still shown, tells the command now known.
-  if (ended.size > 0 && command !== '') {
-    await update($, taskView, value => (value !== null && value.command === '' && ended.has(value.id) ? { ...value, command } : value))
+  if (dropped.size > 0 && command !== '') {
+    await update($, taskView, value => (value !== null && value.command === '' && dropped.has(value.id) ? { ...value, command } : value))
   }
   if (tasks.some(task => task.isForeground === true)) {
     await update($, activity, value => ({
@@ -703,9 +705,10 @@ export function registerActivity(on: On): void {
   })
 
   // The PowerShell tool, where Claude Code offers it in place of Bash: its
-  // tasks are followed as Bash's. The declarations name the tool but type
-  // neither its input nor its result: it is matched by a pattern, and its
-  // `command` and `backgroundTaskId` are read where Bash's are, checked first.
+  // tasks are followed as Bash's. The declarations do not list the tool (a
+  // hook's description alone names it), so its name fails the filter's type:
+  // it is matched by a pattern, and its `command` and `backgroundTaskId` are
+  // read where Bash's are, checked first.
   on('tool.call', { tool: /^PowerShell$/ }, async ($, e, next) => {
     const ran = await runningShell(next.signal, () => next(e))
     await followShellCall($, ran, (e as { command?: unknown }).command)
