@@ -165,6 +165,44 @@ test('a `!` command in the foreground leaves the border as it ends, or as its ou
   expect(await icon('b8')).toBe(false)
 })
 
+// A shell call of Claude's or a subagent's writes a file of its own in the
+// same folder while it runs: which is the command's is not told then, nor
+// while two files fit.
+test("a `!` command's file is matched only once no shell call runs and no other file fits", async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const files: Record<string, string> = { [`${TASKS}/b7.output`]: '', [`${TASKS}/b8.output`]: '' }
+  engine(on, { files, mtimes: { [`${TASKS}/b7.output`]: NOW - 2000, [`${TASKS}/b8.output`]: NOW - 1000 } })
+  shell(on)
+  let release = () => {}
+  on('tool.call', { tool: 'Bash' }, () => new Promise(resolve => {
+    release = () => resolve({ result: { stdout: '', stderr: '', interrupted: false } as never })
+  }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const icons = async () => {
+    const ui = await $.ui.mount(BAND)
+    const found = [await ui.find({ key: 'crew-b7' }), await ui.find({ key: 'crew-b8' })].map(one => one !== undefined)
+    await ui.unmount()
+    return found
+  }
+
+  // A subagent's call running, its file b8.
+  const running = $.tool.call({ tool: 'Bash', command: 'npm test', agentId: 'a1' } as never)
+  await (await $.ui.mount(hint('a:inner'))).unmount()
+  await clock.advance(3000)
+  expect(await icons()).toEqual([false, false])
+
+  // Returned, its file not yet gone: two files fit.
+  release()
+  await running
+  await clock.advance(3000)
+  expect(await icons()).toEqual([false, false])
+
+  // Its file gone: the command's alone.
+  delete files[`${TASKS}/b8.output`]
+  await clock.advance(3000)
+  expect(await icons()).toEqual([true, false])
+})
+
 // The PowerShell tool, where Claude Code offers it: its tasks followed as Bash's.
 test("a PowerShell tool's background task gets its icon", async ($, on) => {
   mock.clock(on, { now: NOW })

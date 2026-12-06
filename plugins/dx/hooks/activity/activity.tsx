@@ -100,6 +100,10 @@ const FOREGROUND_MS = 10_000
 // the calls seen, never looked for again as their hint is drawn anew.
 const matchedOutputs = new Set<string>()
 const bangCalls = new Set<string>()
+// The shell tool calls running (Bash, PowerShell), the main conversation's
+// and its subagents': each writes an output file to the session's tasks
+// folder while it runs, as a `!` command does.
+let shellCalls = 0
 // What a `!` command in the foreground shows in place of its command, which
 // Claude Code tells only once the command ends or is moved to the background.
 const FOREGROUND_TAB = 'commande !'
@@ -297,6 +301,16 @@ async function followTask(
   await update($, activity, value => (value.tasks.some(one => one.id === id) ? value : { ...value, tasks: [...value.tasks, task] }))
 }
 
+// A shell tool's call (Bash, PowerShell), counted while it runs (shellCalls).
+async function runningShell<T>(run: () => Promise<T>): Promise<T> {
+  shellCalls++
+  try {
+    return await run()
+  } finally {
+    shellCalls--
+  }
+}
+
 // A shell tool's call returned (Bash, PowerShell): the background task it
 // started, if any, followed from now on.
 async function followShellCall(
@@ -310,10 +324,13 @@ async function followShellCall(
 }
 
 // Matches each `!` command seen running in the foreground to its output
-// file: the newest shell output of the session's tasks folder that no task
-// follows, none matched before, no older than the command. Followed as a
+// file: the one shell output of the session's tasks folder that no task
+// follows, none matched before, no older than the command. A shell tool call
+// running (Claude's or a subagent's) writes such a file too, as does a task
+// no longer followed (dx started again): while one runs, or more than one
+// file fits, the command's is not told, and none is matched. Followed as a
 // shell, its command unknown until a row tells it. A command whose file is
-// not found within FOREGROUND_MS is given up.
+// not matched within FOREGROUND_MS is given up.
 async function matchForeground($: EngineInterface): Promise<void> {
   if (foreground.size === 0) return
   const now = await $.clock.now()
@@ -335,11 +352,10 @@ async function matchForeground($: EngineInterface): Promise<void> {
         }),
       ),
     )
-  )
-    .flat()
-    .sort((a, b) => b.mtimeMs - a.mtimeMs)
-  for (const [call, seenAt] of [...foreground].sort((a, b) => b[1] - a[1])) {
-    const found = candidates.find(one => one.mtimeMs >= seenAt - FOREGROUND_MS && !matchedOutputs.has(one.id))
+  ).flat()
+  for (const [call, seenAt] of foreground) {
+    const fits = candidates.filter(one => one.mtimeMs >= seenAt - FOREGROUND_MS && !matchedOutputs.has(one.id))
+    const found = shellCalls === 0 && fits.length === 1 ? fits[0] : undefined
     if (found === undefined) {
       if (now - seenAt >= FOREGROUND_MS) foreground.delete(call)
       continue
@@ -633,7 +649,7 @@ export function registerActivity(on: On): void {
   })
 
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
-    const ran = await next(e)
+    const ran = await runningShell(() => next(e))
     await followShellCall($, ran, e.command)
 
     return ran
@@ -644,7 +660,7 @@ export function registerActivity(on: On): void {
   // neither its input nor its result: it is matched by a pattern, and its
   // `command` and `backgroundTaskId` are read where Bash's are, checked first.
   on('tool.call', { tool: /^PowerShell$/ }, async ($, e, next) => {
-    const ran = await next(e)
+    const ran = await runningShell(() => next(e))
     await followShellCall($, ran, (e as { command?: unknown }).command)
 
     return ran
