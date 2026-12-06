@@ -36,4 +36,5 @@ The third option:
 
 - Every rule above rests on observations: a later Claude Code may rename the files, change the call id's suffix or the rows' wording. dx then shows less (no icon in the foreground, or none until a notification), and the page of dx says these details are observed, not documented.
 - A `!` command run while Claude or a subagent runs a shell command gets its icon only once moved to the background, or at a refresh where no shell call runs any more within its first 10 s.
+- The session's tasks folder is looked for under its id; where the shells write under another one (observed in a conversation that went on under another id in the same Claude Code), the folder is known only once a shell task's result or a `!` command's row names a file in it: until then, a `!` command gets its icon only once moved to the background.
 - To be reassessed when the declarations tell `!` commands, or when the API lists background tasks ([ADR 0003](0003-system-process-list.md)).

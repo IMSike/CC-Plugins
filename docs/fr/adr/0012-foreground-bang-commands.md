@@ -36,4 +36,5 @@ La troisième option :
 
 - Chaque règle ci-dessus repose sur des observations : une version ultérieure de Claude Code peut renommer les fichiers, changer le suffixe de l'identifiant d'appel ou le texte des lignes. dx montre alors moins (pas d'icône au premier plan, ou aucune avant une notification), et la page de dx dit que ces détails sont observés, non documentés.
 - Une commande `!` lancée pendant que Claude ou un sous-agent lance une commande shell n'a son icône qu'une fois passée en arrière-plan, ou à un rafraîchissement où plus aucun appel de shell ne tourne dans ses 10 premières secondes.
+- Le dossier des tâches de la session est cherché sous son identifiant ; là où les shells écrivent sous un autre (observé dans une conversation poursuivie sous un autre identifiant dans le même Claude Code), le dossier n'est connu qu'une fois qu'un résultat de tâche shell ou une ligne de commande `!` y nomme un fichier : jusque-là, une commande `!` n'a son icône qu'une fois passée en arrière-plan.
 - À réexaminer quand les déclarations diront les commandes `!`, ou quand l'API listera les tâches en arrière-plan ([ADR 0003](0003-system-process-list.md)).

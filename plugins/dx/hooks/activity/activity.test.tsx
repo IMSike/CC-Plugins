@@ -226,6 +226,25 @@ test("a `!` command's terminal keeps its last lines as its output file goes", as
   await pane.unmount()
 })
 
+// A conversation gone on under another id in the same Claude Code, its
+// shells writing on in the first one's tasks folder: a file a row names
+// tells that folder, and the next `!` command's is found
+// there.
+test('a `!` command in the foreground is matched in the tasks folder a row named', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const files: Record<string, string> = { [`${TASKS}/b7.output`]: 'compiling\n' }
+  engine(on, { files, mtimes: { [`${TASKS}/b7.output`]: NOW }, session: { id: 's2' } })
+  shell(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const row = bashRows($)
+
+  await row('u1', '<bash-input>sleep 60</bash-input>')
+  await row('u2', `<bash-stdout>Command was manually backgrounded by user with ID: b5. Output is being written to: ${TASKS}/b5.output.</bash-stdout><bash-stderr></bash-stderr>`)
+  await (await $.ui.mount(hint('a:inner'))).unmount()
+  await clock.advance(3000)
+  expect(await icons($, 'b7')).toEqual([true])
+})
+
 test('a `!` command seen while the session id cannot be read is given up in time', async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
   const refused = new Set(['session.id'])

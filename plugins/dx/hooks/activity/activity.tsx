@@ -324,8 +324,12 @@ async function followTask(
   isForeground = false,
 ): Promise<void> {
   const session = await sessionId($)
-  const output =
-    outputOf(result, id) ?? (session === undefined ? undefined : (knownOutput(id, session) ?? (await findOutput($, id, session)).path))
+  const named = outputOf(result, id)
+  // The folder the engine names is the one its shells write to, whatever the
+  // session's id: a conversation gone on under another id in the same Claude
+  // Code was seen with its shells writing on in the first one's folder.
+  if (named !== undefined && session !== undefined) tasksDir = { session, dir: named.replace(/[\\/][^\\/]+$/, '') }
+  const output = named ?? (session === undefined ? undefined : (knownOutput(id, session) ?? (await findOutput($, id, session)).path))
   const now = await $.clock.now()
   const due = now + (CHECKS_MS[0] ?? 2000)
   const task: Task = { id, kind, command, startedAt: now, output, session, step: 0, dueAt: due, ...(isForeground ? { isForeground: true } : {}) }
