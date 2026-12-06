@@ -322,13 +322,24 @@ async function followTask(
   await update($, activity, value => (value.tasks.some(one => one.id === id) ? value : { ...value, tasks: [...value.tasks, task] }))
 }
 
-// A shell tool's call (Bash, PowerShell), counted while it runs (shellCalls).
-async function runningShell<T>(run: () => Promise<T>): Promise<T> {
+// A shell tool's call (Bash, PowerShell), counted while it runs (shellCalls):
+// until it settles, or its dispatch goes on without it (`signal` aborted: the
+// person interrupted, a hook above settled first), whichever comes first.
+async function runningShell<T>(signal: AbortSignal, run: () => Promise<T>): Promise<T> {
   shellCalls++
+  let isCounted = true
+  const done = () => {
+    if (!isCounted) return
+    isCounted = false
+    shellCalls--
+  }
+  signal.addEventListener('abort', done, { once: true })
+  if (signal.aborted) done()
   try {
     return await run()
   } finally {
-    shellCalls--
+    signal.removeEventListener('abort', done)
+    done()
   }
 }
 
@@ -357,8 +368,9 @@ async function matchForeground($: EngineInterface): Promise<void> {
   const now = await $.clock.now()
   // Given up, whether a file can be looked for or not.
   for (const [call, seenAt] of foreground) if (now - seenAt >= FOREGROUND_MS) foreground.delete(call)
+  if (foreground.size === 0 || shellCalls > 0) return
   const session = await sessionId($)
-  if (session === undefined || foreground.size === 0) return
+  if (session === undefined) return
   const known = knownDir(session)
   const dirs = known !== undefined ? [known] : ((await sessionTasksDirs($, session)) ?? [])
   const { tasks } = await read($, activity)
@@ -378,7 +390,7 @@ async function matchForeground($: EngineInterface): Promise<void> {
   ).flat()
   for (const [call, seenAt] of foreground) {
     const fits = candidates.filter(one => one.mtimeMs >= seenAt - FOREGROUND_MS && !matchedOutputs.has(one.id))
-    const found = shellCalls === 0 && fits.length === 1 ? fits[0] : undefined
+    const found = fits.length === 1 ? fits[0] : undefined
     if (found === undefined) continue
     foreground.delete(call)
     remember(matchedOutputs, found.id)
@@ -676,7 +688,7 @@ export function registerActivity(on: On): void {
   })
 
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
-    const ran = await runningShell(() => next(e))
+    const ran = await runningShell(next.signal, () => next(e))
     await followShellCall($, ran, e.command)
 
     return ran
@@ -687,7 +699,7 @@ export function registerActivity(on: On): void {
   // neither its input nor its result: it is matched by a pattern, and its
   // `command` and `backgroundTaskId` are read where Bash's are, checked first.
   on('tool.call', { tool: /^PowerShell$/ }, async ($, e, next) => {
-    const ran = await runningShell(() => next(e))
+    const ran = await runningShell(next.signal, () => next(e))
     await followShellCall($, ran, (e as { command?: unknown }).command)
 
     return ran
