@@ -258,6 +258,16 @@ async function paneOutput($: EngineInterface, view: TaskView): Promise<Pick<Task
   return { output: found.path, lines: await outputLines($, found.path), isFolderMissing }
 }
 
+// An ended task's output, read once more where it was: gone (a `!` command's
+// is deleted as it ends), its last lines are kept, and no file looked for.
+async function endedOutput(
+  $: EngineInterface,
+  output: string,
+  view: TaskView,
+): Promise<Pick<TaskView, 'output' | 'lines' | 'isFolderMissing'>> {
+  return { output, lines: (await outputLines($, output)) ?? view.lines, isFolderMissing: view.isFolderMissing }
+}
+
 // How long the shown task has run, as its terminal writes it.
 function runningTime(view: Pick<TaskView, 'startedAt' | 'countedAt' | 'hasEnded'>): string {
   const time = elapsed(view.countedAt - view.startedAt)
@@ -279,7 +289,7 @@ async function refreshPane($: EngineInterface): Promise<void> {
   const task = (await read($, activity)).tasks.find(one => one.id === view.id)
   const hasEnded = view.hasEnded === true || task === undefined
   const counted = { countedAt: hasEnded ? view.countedAt : await $.clock.now(), hasEnded, command: task?.command ?? view.command }
-  const shown = { ...(await paneOutput($, view)), ...counted }
+  const shown = { ...(hasEnded && view.output !== undefined ? await endedOutput($, view.output, view) : await paneOutput($, view)), ...counted }
   if (
     shown.command !== view.command ||
     shown.output !== view.output ||
@@ -287,7 +297,8 @@ async function refreshPane($: EngineInterface): Promise<void> {
     runningTime({ ...view, ...shown }) !== runningTime(view) ||
     JSON.stringify(shown.lines) !== JSON.stringify(view.lines)
   ) {
-    await update($, taskView, value => (value?.id !== view.id ? value : { ...value, ...shown }))
+    // The command as written meanwhile (bangEnded), when no task tells it.
+    await update($, taskView, value => (value?.id !== view.id ? value : { ...value, ...shown, command: task?.command ?? value.command }))
   }
 }
 
@@ -381,7 +392,13 @@ async function matchForeground($: EngineInterface): Promise<void> {
 // still in the foreground are no longer followed.
 async function bangEnded($: EngineInterface, id: string | undefined, command: string, text: string): Promise<void> {
   foreground.clear()
-  if ((await read($, activity)).tasks.some(task => task.isForeground === true)) {
+  const { tasks } = await read($, activity)
+  const ended = new Set(tasks.flatMap(task => (task.isForeground === true && task.id !== id ? [task.id] : [])))
+  // Its terminal, still shown, tells the command now known.
+  if (ended.size > 0 && command !== '') {
+    await update($, taskView, value => (value !== null && value.command === '' && ended.has(value.id) ? { ...value, command } : value))
+  }
+  if (tasks.some(task => task.isForeground === true)) {
     await update($, activity, value => ({
       ...value,
       tasks: value.tasks.flatMap(task => {

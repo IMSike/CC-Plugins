@@ -165,6 +165,37 @@ test('a `!` command in the foreground leaves the border as it ends, or as its ou
   expect(await icon('b8')).toBe(false)
 })
 
+test("an ended `!` command's terminal tells its command and keeps its last lines", async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const files: Record<string, string> = { [`${TASKS}/b7.output`]: 'compiling\n' }
+  const listed: string[] = []
+  engine(on, { files, mtimes: { [`${TASKS}/b7.output`]: NOW }, listed })
+  shell(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const row = bashRows($)
+
+  await (await $.ui.mount(hint('a:inner'))).unmount()
+  await clock.advance(3000)
+  const ui = await $.ui.mount(BAND)
+  await click(ui, 'crew-b7')
+  await ui.unmount()
+
+  // Ended: its rows, then its file deleted.
+  await row('u1', '<bash-input>npm run build</bash-input>')
+  await row('u2', '<bash-stdout>done</bash-stdout><bash-stderr></bash-stderr>')
+  delete files[`${TASKS}/b7.output`]
+  await clock.advance(1000)
+  const looks = listed.length
+  await clock.advance(30_000)
+  const pane = await $.ui.mount(PANE)
+  expect((await pane.find({ type: 'Text', text: /^npm run build$/ }))?.props.bold).toBe(true)
+  expect(await pane.find({ type: 'Text', text: /^compiling$/ })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: /pas encore trouvé/ })).toBeUndefined()
+  await pane.unmount()
+  // No more looked for on disk.
+  expect(listed.length).toBe(looks)
+})
+
 test('a `!` command seen while the session id cannot be read is given up in time', async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
   const refused = new Set(['session.id'])
