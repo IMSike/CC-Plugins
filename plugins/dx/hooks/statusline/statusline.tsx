@@ -29,6 +29,7 @@ import {
 import type { FrameProps, FrameRun } from './frame'
 import type { GaugeProps } from './gauge'
 import { gauge, heat } from './gauge-model'
+import type { Run } from './gauge-model'
 import { branchFrom } from './git'
 import type { HeadPaths } from './git'
 
@@ -415,17 +416,19 @@ export function registerStatusline(on: On): void {
     const leftAt = (line: number) => (perimeter - line) % perimeter
     const rightAt = (line: number) => width - 1 + line
     const bottomAt = (column: number) => width - 1 + height - 1 + (width - 1 - column)
+    // A module that failed too often, drawn still: its runs, unanimated.
+    const still = (key: string, runs: readonly Run[], columns: number) => (
+      <Box key={key} width={columns} flexShrink={0}>
+        {runs.map((run, index) => <Text key={String(index)} color={run.color} bold={run.bold} dimColor={run.dim}>{run.text}</Text>)}
+      </Box>
+    )
     const piece = (key: string, runs: FrameRun[], start: number, step: 1 | -1) => {
       const props: FrameProps = { runs, start, step, perimeter, hex: frameHex, glints: options.animate.glints && animating, speed }
       const columns = runs.reduce((sum, run) => sum + cellWidth(run.text), 0)
       const live = clientKey(key)
       if (live !== undefined) return <Client key={live} module="./frame.tsx" props={props} width={columns} />
-      // Failed too often: the frame drawn still, without its glints.
-      return (
-        <Box key={key} width={columns} flexShrink={0}>
-          {runs.map((run, index) => <Text key={String(index)} color={run.color} bold={run.bold} dimColor={run.dim}>{run.text}</Text>)}
-        </Box>
-      )
+      // Failed too often: without its glints.
+      return still(key, runs, columns)
     }
 
     const row = (
@@ -467,14 +470,8 @@ export function registerStatusline(on: On): void {
           </Text>
           {gaugeKey !== undefined
             ? <Client key={gaugeKey} module="./gauge.tsx" props={gaugeProps} width={barColumns} />
-            : (
-              // Failed too often: the gauge drawn still, without its shuttle.
-              <Box width={barColumns} flexShrink={0}>
-                {gauge(value, barColumns, pace, undefined, solid ?? undefined, thresholds).map((run, index) => (
-                  <Text key={String(index)} color={run.color} dimColor={run.dim} bold={run.bold}>{run.text}</Text>
-                ))}
-              </Box>
-            )}
+            : // Failed too often: without its shuttle.
+              still('gauge', gauge(value, barColumns, pace, undefined, solid ?? undefined, thresholds), barColumns)}
           {show.countdowns && (
             <Text color={exhaustion === undefined ? 'subtle' : 'error'} bold={exhaustion !== undefined}>
               {` ${reset.padStart(RESET_COLUMNS - 1)}`}
