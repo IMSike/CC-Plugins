@@ -61,8 +61,9 @@ const seen = new Set<string>()
 
 // The stored rows as last read, and the hits as last found, with what they
 // were read for: a keystroke searches several times (the jump, each redraw of
-// the panel), and the rows change only as a turn ends, a compaction swaps them
-// or the search is shown, which bump `rev`, or as `/clear` or a resume starts
+// the panel), and the rows change only as a turn ends or a compaction swaps
+// them, which bump `rev` while the search is open (a `/compact` heard at the
+// command, one within a turn at its end), or as `/clear` or a resume starts
 // another session.
 type Cached<T> = { current?: { key: string; value: Promise<T> } }
 // The hits, and whether older ones were left out past MAX_HITS.
@@ -323,11 +324,16 @@ export async function startFind($: EngineInterface): Promise<void> {
   if ((await read($, search)).isOpen && !(await isPanelOpen($))) await closeSearch($)
 }
 
+// Bumps `rev` while the search is open.
+async function bumpOpen($: EngineInterface): Promise<void> {
+  if ((await read($, search)).isOpen) await update($, rev, n => n + 1)
+}
+
 // Called by ../register as a turn ends: the rows are read again while the
 // search is open. The main loop's turns only: a subagent's adds nothing to the
 // transcript searched.
 export async function endFindTurn($: EngineInterface, e: TurnCompleteInput): Promise<void> {
-  if (e.agentId === undefined && (await read($, search)).isOpen) await update($, rev, n => n + 1)
+  if (e.agentId === undefined) await bumpOpen($)
 }
 
 // The replies are drawn by one hook, here: the links the clickable paths make
@@ -371,7 +377,7 @@ export function registerFind(on: On): void {
   // the turn's end (endFindTurn).
   on('command.run', { command: 'compact' }, async ($, e, next) => {
     const result = await next(e)
-    if ((await read($, search)).isOpen) await update($, rev, n => n + 1)
+    await bumpOpen($).catch(() => undefined)
     return result
   })
 

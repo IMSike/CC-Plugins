@@ -289,8 +289,8 @@ declare module 'claude-code' {
       // The search: its pattern and options, and its current hit.
       search: Shaped<Search>
       // Bumped as the rows the search reads may change, so its hit list
-      // follows the conversation: at each turn's end while it is open, at
-      // each compaction, and as the panel opens for it.
+      // follows the conversation: at each turn's end and each `/compact`
+      // while it is open, and as the panel opens for it.
       searchRev: Shaped<number>
       // Written whole, so its warnings never disagree with its settings.
       settings: Shaped<HeldSettings>
