@@ -37,6 +37,15 @@ const bashRows = ($: Engine) => {
     append({ message: { type: 'user', role: 'user', content: [{ type: 'text', text }] }, door: 'command', origin: { kind: 'composer' }, uuid, agentId })
 }
 
+// Whether the border shows each task's icon.
+const icons = async ($: Engine, ...ids: string[]) => {
+  const ui = await $.ui.mount(BAND)
+  const found: boolean[] = []
+  for (const id of ids) found.push((await ui.find({ key: `crew-${id}` })) !== undefined)
+  await ui.unmount()
+  return found
+}
+
 // A command the person ran with `!` and moved to the background: no
 // `tool.call`, the two rows Claude Code keeps tell the task, its command and
 // its output file.
@@ -71,8 +80,8 @@ test('a `!` command moved to the background gets its icon, which opens its termi
 })
 
 // A `!` command running in the foreground: the hint drawn under it carries a
-// call id of its own (`…:inner`), its output file is the newest shell output
-// of the session's tasks folder. Its command is told once it leaves the
+// call id of its own (`…:inner`), its output file is the one shell output of
+// the session's tasks folder that fits. Its command is told once it leaves the
 // foreground.
 const hint = (id: string) =>
   ({
@@ -139,20 +148,14 @@ test('a `!` command in the foreground leaves the border as it ends, or as its ou
   shell(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const row = bashRows($)
-  const icon = async (id: string) => {
-    const ui = await $.ui.mount(BAND)
-    const found = await ui.find({ key: `crew-${id}` })
-    await ui.unmount()
-    return found !== undefined
-  }
 
   // Ended: its two rows.
   await (await $.ui.mount(hint('a:inner'))).unmount()
   await clock.advance(3000)
-  expect(await icon('b7')).toBe(true)
+  expect(await icons($, 'b7')).toEqual([true])
   await row('u1', '<bash-input>ls</bash-input>')
   await row('u2', '<bash-stdout>README.md</bash-stdout><bash-stderr></bash-stderr>')
-  expect(await icon('b7')).toBe(false)
+  expect(await icons($, 'b7')).toEqual([false])
 
   // Interrupted: no row, its output file deleted.
   delete files[`${TASKS}/b7.output`]
@@ -160,10 +163,10 @@ test('a `!` command in the foreground leaves the border as it ends, or as its ou
   mtimes[`${TASKS}/b8.output`] = NOW + 3000
   await (await $.ui.mount(hint('b:inner'))).unmount()
   await clock.advance(3000)
-  expect(await icon('b8')).toBe(true)
+  expect(await icons($, 'b8')).toEqual([true])
   delete files[`${TASKS}/b8.output`]
   await clock.advance(3000)
-  expect(await icon('b8')).toBe(false)
+  expect(await icons($, 'b8')).toEqual([false])
 })
 
 test("an ended `!` command's terminal tells its command and keeps its last lines", async ($, on) => {
@@ -220,23 +223,17 @@ test('a `!` command in the foreground stays while its output file cannot be read
   engine(on, { files, mtimes: { [`${TASKS}/b7.output`]: NOW }, refused })
   shell(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  const icon = async () => {
-    const ui = await $.ui.mount(BAND)
-    const found = await ui.find({ key: 'crew-b7' })
-    await ui.unmount()
-    return found !== undefined
-  }
 
   await (await $.ui.mount(hint('a:inner'))).unmount()
   await clock.advance(3000)
-  expect(await icon()).toBe(true)
+  expect(await icons($, 'b7')).toEqual([true])
   refused.add('fs.stat')
   await clock.advance(3000)
-  expect(await icon()).toBe(true)
+  expect(await icons($, 'b7')).toEqual([true])
   refused.delete('fs.stat')
   delete files[`${TASKS}/b7.output`]
   await clock.advance(3000)
-  expect(await icon()).toBe(false)
+  expect(await icons($, 'b7')).toEqual([false])
 })
 
 // A shell call of Claude's or a subagent's writes a file of its own in the
@@ -244,37 +241,33 @@ test('a `!` command in the foreground stays while its output file cannot be read
 // while two files fit.
 test("a `!` command's file is matched only once no shell call runs and no other file fits", async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
-  const files: Record<string, string> = { [`${TASKS}/b7.output`]: '', [`${TASKS}/b8.output`]: '' }
+  const files: Record<string, string> = { [`${TASKS}/b7.output`]: '' }
   engine(on, { files, mtimes: { [`${TASKS}/b7.output`]: NOW - 2000, [`${TASKS}/b8.output`]: NOW - 1000 } })
-  shell(on)
+  // The call answered here, ahead of shell()'s, once released.
   let release = () => {}
   on('tool.call', { tool: 'Bash' }, () => new Promise(resolve => {
     release = () => resolve({ result: { stdout: '', stderr: '', interrupted: false } as never })
   }))
+  shell(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  const icons = async () => {
-    const ui = await $.ui.mount(BAND)
-    const found = [await ui.find({ key: 'crew-b7' }), await ui.find({ key: 'crew-b8' })].map(one => one !== undefined)
-    await ui.unmount()
-    return found
-  }
 
-  // A subagent's call running, its file b8.
+  // A subagent's call running, its file not written yet: b7 alone fits.
   const running = $.tool.call({ tool: 'Bash', command: 'npm test', agentId: 'a1' } as never)
   await (await $.ui.mount(hint('a:inner'))).unmount()
   await clock.advance(3000)
-  expect(await icons()).toEqual([false, false])
+  expect(await icons($, 'b7', 'b8')).toEqual([false, false])
 
-  // Returned, its file not yet gone: two files fit.
+  // Returned, its file b8 not yet gone: two files fit.
+  files[`${TASKS}/b8.output`] = ''
   release()
   await running
   await clock.advance(3000)
-  expect(await icons()).toEqual([false, false])
+  expect(await icons($, 'b7', 'b8')).toEqual([false, false])
 
   // Its file gone: the command's alone.
   delete files[`${TASKS}/b8.output`]
   await clock.advance(3000)
-  expect(await icons()).toEqual([true, false])
+  expect(await icons($, 'b7', 'b8')).toEqual([true, false])
 })
 
 // The PowerShell tool, where Claude Code offers it: its tasks followed as Bash's.
