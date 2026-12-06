@@ -200,6 +200,32 @@ test("an ended `!` command's terminal tells its command and keeps its last lines
   expect(listed.length).toBe(looks)
 })
 
+// Interrupted, a command leaves no row: its file gone, its terminal keeps
+// what it last showed.
+test("a `!` command's terminal keeps its last lines as its output file goes", async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const files: Record<string, string> = { [`${TASKS}/b7.output`]: 'compiling\n' }
+  engine(on, { files, mtimes: { [`${TASKS}/b7.output`]: NOW } })
+  shell(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  await (await $.ui.mount(hint('a:inner'))).unmount()
+  await clock.advance(3000)
+  const ui = await $.ui.mount(BAND)
+  await click(ui, 'crew-b7')
+  await ui.unmount()
+  await clock.advance(1000)
+
+  delete files[`${TASKS}/b7.output`]
+  await clock.advance(3000)
+  expect(await icons($, 'b7')).toEqual([false])
+  await clock.advance(3000)
+  const pane = await $.ui.mount(PANE)
+  expect(await pane.find({ type: 'Text', text: /^compiling$/ })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: /pas encore trouvé/ })).toBeUndefined()
+  await pane.unmount()
+})
+
 test('a `!` command seen while the session id cannot be read is given up in time', async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
   const refused = new Set(['session.id'])
@@ -453,6 +479,27 @@ test('a tasks folder created after the task started is found on a later refresh'
   const ui = await $.ui.mount(BAND)
   await click(ui, 'crew-b1')
   await ui.unmount()
+  Object.assign(files, OUTPUT)
+  await clock.advance(1000)
+  const pane = await $.ui.mount(PANE)
+  expect(await pane.find({ type: 'Text', text: /^listening on 3000$/ })).toBeDefined()
+  await pane.unmount()
+})
+
+test('an ended task whose output file was not found yet is still looked for', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const files: Record<string, string> = {}
+  engine(on, { files })
+  shell(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'Bash', command: 'npm run dev', run_in_background: true })
+
+  const ui = await $.ui.mount(BAND)
+  await click(ui, 'crew-b1')
+  await ui.unmount()
+  await $.tool.call({ tool: 'TaskStop', task_id: 'b1' })
+  await clock.advance(1000)
+  await clock.advance(1000)
   Object.assign(files, OUTPUT)
   await clock.advance(1000)
   const pane = await $.ui.mount(PANE)

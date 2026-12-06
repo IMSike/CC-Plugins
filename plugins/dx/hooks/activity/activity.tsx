@@ -258,9 +258,10 @@ async function paneOutput($: EngineInterface, view: TaskView): Promise<Pick<Task
   return { output: found.path, lines: await outputLines($, found.path), isFolderMissing }
 }
 
-// An ended task's output, read once more where it was: gone (a `!` command's
-// is deleted as it ends), its last lines are kept, and no file looked for.
-async function endedOutput(
+// The output of a task whose file is known for sure, read where it is: a `!`
+// command's in the foreground, or an ended task's. Gone (a `!` command's is
+// deleted as it ends), its last lines are kept, and no file looked for.
+async function keptOutput(
   $: EngineInterface,
   output: string,
   view: TaskView,
@@ -287,9 +288,16 @@ async function refreshPane($: EngineInterface): Promise<void> {
     return
   }
   const task = (await read($, activity)).tasks.find(one => one.id === view.id)
-  const hasEnded = view.hasEnded === true || task === undefined
-  const counted = { countedAt: hasEnded ? view.countedAt : await $.clock.now(), hasEnded, command: task?.command ?? view.command }
-  const shown = { ...(hasEnded && view.output !== undefined ? await endedOutput($, view.output, view) : await paneOutput($, view)), ...counted }
+  // Its end told and its file read once more: nothing it draws changes any
+  // more. A file never found is still looked for.
+  if (view.hasEnded === true && task === undefined && view.output !== undefined) return
+  const hasEnded = task === undefined
+  // The task's command, once known; else the view's (bangEnded writes it).
+  const told = (command: string) => (task !== undefined && task.command !== '' ? task.command : command)
+  const counted = { countedAt: hasEnded ? view.countedAt : await $.clock.now(), hasEnded, command: told(view.command) }
+  const isKnown = hasEnded || task.isForeground === true
+  const output = isKnown && view.output !== undefined ? await keptOutput($, view.output, view) : await paneOutput($, view)
+  const shown = { ...output, ...counted }
   if (
     shown.command !== view.command ||
     shown.output !== view.output ||
@@ -298,7 +306,7 @@ async function refreshPane($: EngineInterface): Promise<void> {
     JSON.stringify(shown.lines) !== JSON.stringify(view.lines)
   ) {
     // The command as written meanwhile (bangEnded), when no task tells it.
-    await update($, taskView, value => (value?.id !== view.id ? value : { ...value, ...shown, command: task?.command ?? value.command }))
+    await update($, taskView, value => (value?.id !== view.id ? value : { ...value, ...shown, command: told(value.command) }))
   }
 }
 
