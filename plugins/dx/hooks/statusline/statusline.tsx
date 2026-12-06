@@ -9,6 +9,7 @@ import { seeFullscreen } from '../rdp/rdp'
 import { toggleSettings } from '../settings/settings'
 import { cellWidth } from '../shared/cell-width'
 import { crewItems, crewLabel, crewWidth, isWorking, SPIN_MS, SPINNER } from '../shared/crew'
+import { clientKey, recordFault } from '../shared/faults'
 import { clockTime, elapsed, errorText } from '../shared/format'
 import { dayUnitOf, DIM_TEXT, HEAT, HELD_SETTINGS, SETTINGS_SHAPE, SPEED_FACTORS, THEME_FRAME, THEME_FRAME_HEX, thresholdsOf } from '../shared/options'
 import { everyRefresh } from '../shared/pace'
@@ -27,7 +28,7 @@ import {
 } from './format'
 import type { FrameProps, FrameRun } from './frame'
 import type { GaugeProps } from './gauge'
-import { heat } from './gauge-model'
+import { gauge, heat } from './gauge-model'
 import { branchFrom } from './git'
 import type { HeadPaths } from './git'
 
@@ -285,6 +286,19 @@ export function registerStatusline(on: On): void {
     return yield* next(e)
   })
 
+  // A frame piece or a gauge of the band unmounted by the engine (an overrun,
+  // a throw): drawn again under a new key (../shared/faults), the engine's
+  // reason no longer left in its place. The redraw is asked for: the engine
+  // draws nothing again for a `Client` born in the redraw that answered a
+  // fault.
+  on('ui.fault', async ($, e, next) => {
+    if (e.component === 'AbovePrompt') {
+      recordFault(e.element, await $.clock.now())
+      $.ui.invalidate('ui.render')
+    }
+    return next(e)
+  })
+
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     // Whether a selection can be made, for the copies made for Remote Desktop.
     seeFullscreen(e.viewport?.isFullscreen)
@@ -404,7 +418,14 @@ export function registerStatusline(on: On): void {
     const piece = (key: string, runs: FrameRun[], start: number, step: 1 | -1) => {
       const props: FrameProps = { runs, start, step, perimeter, hex: frameHex, glints: options.animate.glints && animating, speed }
       const columns = runs.reduce((sum, run) => sum + cellWidth(run.text), 0)
-      return <Client key={key} module="./frame.tsx" props={props} width={columns} />
+      const live = clientKey(key)
+      if (live !== undefined) return <Client key={live} module="./frame.tsx" props={props} width={columns} />
+      // Failed too often: the frame drawn still, without its glints.
+      return (
+        <Box key={key} width={columns} flexShrink={0}>
+          {runs.map((run, index) => <Text key={String(index)} color={run.color} bold={run.bold} dimColor={run.dim}>{run.text}</Text>)}
+        </Box>
+      )
     }
 
     const row = (
@@ -426,6 +447,7 @@ export function registerStatusline(on: On): void {
         thresholds,
         speed,
       }
+      const gaugeKey = clientKey(`gauge-${label}`)
       const shown = percent === undefined ? '—' : `${Math.round(percent)}%`
       const exhaustion = resetsAt === undefined || window === undefined
         ? undefined
@@ -443,7 +465,16 @@ export function registerStatusline(on: On): void {
           <Text color={percent === undefined ? 'subtle' : (solid ?? heat(value, thresholds))} bold>
             {shown.padStart(4)}{' '}
           </Text>
-          <Client key={`gauge-${label}`} module="./gauge.tsx" props={gaugeProps} width={barColumns} />
+          {gaugeKey !== undefined
+            ? <Client key={gaugeKey} module="./gauge.tsx" props={gaugeProps} width={barColumns} />
+            : (
+              // Failed too often: the gauge drawn still, without its shuttle.
+              <Box width={barColumns} flexShrink={0}>
+                {gauge(value, barColumns, pace, undefined, solid ?? undefined, thresholds).map((run, index) => (
+                  <Text key={String(index)} color={run.color} dimColor={run.dim} bold={run.bold}>{run.text}</Text>
+                ))}
+              </Box>
+            )}
           {show.countdowns && (
             <Text color={exhaustion === undefined ? 'subtle' : 'error'} bold={exhaustion !== undefined}>
               {` ${reset.padStart(RESET_COLUMNS - 1)}`}
