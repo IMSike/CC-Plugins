@@ -123,10 +123,14 @@ export function bashInputOf(text: string): string | undefined {
 // The background task a row of a `!` command's output names, its output as
 // `<bash-stdout>…</bash-stdout>`: moved to the background (Ctrl+B, or past its
 // timeout), the shell tool writes its id there, `with ID: <id>.` or
-// `(ID: <id>)`, and the file its output goes to.
+// `(ID: <id>)`, and the file its output goes to. The command's own output may
+// say `with ID: …` too: only an id whose output file the row names is one.
 export function backgroundedOf(text: string): string | undefined {
   if (!text.startsWith('<bash-stdout>')) return undefined
-  return /(?:with ID: |\(ID: )([A-Za-z0-9_-]+)[.)]/.exec(text)?.[1]
+  for (const [, id] of text.matchAll(/(?:with ID: |\(ID: )([A-Za-z0-9_-]+)[.)]/g)) {
+    if (id !== undefined && new RegExp(`[\\\\/]${id}\\.output\\b`).test(text)) return id
+  }
+  return undefined
 }
 
 // The call id the engine gives a `!` command's shell: its own, then `:inner`.

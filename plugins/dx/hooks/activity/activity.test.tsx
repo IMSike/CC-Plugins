@@ -116,7 +116,7 @@ test('a `!` command in the foreground gets its icon, its command told as it move
 
   // Moved to the background (Ctrl+B): the same task, its command now known.
   await row('u1', '<bash-input>npm run build</bash-input>')
-  await row('u2', '<bash-stdout>Command was manually backgrounded by user with ID: b7. Output is being written to: x</bash-stdout>')
+  await row('u2', '<bash-stdout>Command was manually backgrounded by user with ID: b7. Output is being written to: /tmp/claude/p/s/tasks/b7.output.</bash-stdout>')
   await clock.advance(1000)
   const told = await $.ui.mount(PANE)
   expect((await told.find({ type: 'Text', text: /^npm run build$/ }))?.props.bold).toBe(true)
