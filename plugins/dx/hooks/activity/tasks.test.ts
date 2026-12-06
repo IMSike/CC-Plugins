@@ -102,7 +102,14 @@ test("a `!` command's call and a shell's output file are told by their names", (
   expect(shellOutputId('b6i1frk0r.output.tmp')).toBeUndefined()
 })
 
-test("the PowerShell tool's shell is one a task runs in", () => {
-  expect(SHELLS.has('powershell.exe')).toBe(true)
-  expect(SHELLS.has('pwsh')).toBe(true)
+test("the PowerShell tool's shell is matched to its task, an agent CLI told under it", () => {
+  const procs = [
+    proc(41, 10, 'pwsh.exe', 'pwsh -NoProfile -Command claude -p "review the diff"'),
+    proc(42, 41, 'claude.exe'),
+    proc(51, 10, 'node.exe', 'node server.js --port 3000'),
+  ]
+  const shells = procs.filter(one => SHELLS.has(one.name))
+  expect(shellOf('claude -p "review the diff"', shells)?.pid).toBe(41)
+  expect(shellOf('node server.js --port 3000', shells)).toBeUndefined()
+  expect(cliAgentUnder(procs, 41)).toBe('claude')
 })

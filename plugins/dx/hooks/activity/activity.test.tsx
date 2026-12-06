@@ -29,6 +29,14 @@ test("a background shell's icon opens its command and output, and closes them", 
   await ui.unmount()
 })
 
+// A row Claude Code keeps for a `!` command, the main conversation's or a
+// subagent's (`agentId`).
+const bashRows = ($: Engine) => {
+  const append = ($.session as unknown as { append: (e: SessionAppendInput) => Promise<unknown> }).append
+  return (uuid: string, text: string, agentId?: string) =>
+    append({ message: { type: 'user', role: 'user', content: [{ type: 'text', text }] }, door: 'command', origin: { kind: 'composer' }, uuid, agentId })
+}
+
 // A command the person ran with `!` and moved to the background: no
 // `tool.call`, the two rows Claude Code keeps tell the task, its command and
 // its output file.
@@ -37,9 +45,7 @@ test('a `!` command moved to the background gets its icon, which opens its termi
   engine(on, { files: OUTPUT })
   const panes = shell(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  const append = ($.session as unknown as { append: (e: SessionAppendInput) => Promise<unknown> }).append
-  const row = (uuid: string, text: string, agentId?: string) =>
-    append({ message: { type: 'user', role: 'user', content: [{ type: 'text', text }] }, door: 'command', origin: { kind: 'composer' }, uuid, agentId })
+  const row = bashRows($)
   const temp = String.raw`C:\Users\dev\AppData\Local\Temp`
   const stdout = (id: string) =>
     `<bash-stdout>Command was manually backgrounded by user with ID: ${id}. Output is being written to: ${temp}${TASKS.replace(/\//g, '\\')}\\${id}.output.</bash-stdout><bash-stderr></bash-stderr>`
@@ -76,11 +82,6 @@ const hint = (id: string) =>
     surface: 'terminal',
     props: { tool_use_id: id, kind: 'background_hint', hint: '(ctrl+b to run in background)' },
   }) as const
-const bashRows = ($: Engine) => {
-  const append = ($.session as unknown as { append: (e: SessionAppendInput) => Promise<unknown> }).append
-  return (uuid: string, text: string) =>
-    append({ message: { type: 'user', role: 'user', content: [{ type: 'text', text }] }, door: 'command', origin: { kind: 'composer' }, uuid })
-}
 
 test('a `!` command in the foreground gets its icon, its command told as it moves to the background', async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
