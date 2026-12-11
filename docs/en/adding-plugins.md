@@ -53,6 +53,12 @@ claude --plugin-dir plugins/<name>       # try it in a real session, reloaded on
 
 A test mounts what the plugin draws on the surface it names (`$.ui.mount`) and answers the engine's calls itself (`on('session.usage', () => ({ value: ... }))`, `mock.clock`, `mock.env`).
 
+What the engine does not run, such as the skills of `sike` and their scripts, is tested with Node in `plugins/<name>/tests/*.test.mjs`: `node --test "plugins/<name>/tests/*.test.mjs"` (Node 22.18 or later, which strips the types of a `.ts` module those tests import). CI runs them for every plugin that has them, with pnpm installed: the tests of `sanitize-deps` that hold pnpm to what the skill expects of it ([ADR 0014](adr/0014-lockfile-gate-scope.md)) are skipped where pnpm is missing.
+
+## A skill in sike
+
+A skill for every agent is a folder `plugins/sike/library/<skill>/` ([ADR 0013](adr/0013-skills-for-every-agent.md)), not a new plugin: its `SKILL.md` names its prerequisites in the frontmatter (`metadata:` then `requires: "node>=18 git>=2.40"`), its scripts go in `scripts/`, its switch in `/config` is a field named after it in the manifest's `userConfig`, hyphens as underscores (`sanitize_deps`) (`"type": "boolean"`, `"title": "Skill <skill>"`, a description, `"default": true`), and `plugins/sike/tests/skills.test.mjs` checks its structure with no change. Its scripts get their own `plugins/sike/tests/<skill>.test.mjs`, working in temporary folders alone, never in the person's home folder nor on the network. Name the skill wherever the list is repeated: `docs/{en,fr}/plugins/sike.md` (its row, and the `/config` line), `plugins/sike/README.md`, the `sike` rows of `README.md`, `README.fr.md` and `docs/{en,fr}/README.md`, and the descriptions in `plugins/sike/.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json`.
+
 ## Marketplace entry and documentation
 
 1. Add the entry to `.claude-plugin/marketplace.json`: `name`, `source` (`./plugins/<name>`), `description`, `category`.

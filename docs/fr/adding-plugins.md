@@ -53,6 +53,12 @@ claude --plugin-dir plugins/<nom>       # l'essayer dans une vraie session, rech
 
 Un test monte ce que le plugin dessine sur la surface qu'il nomme (`$.ui.mount`) et répond lui-même aux appels au moteur (`on('session.usage', () => ({ value: ... }))`, `mock.clock`, `mock.env`).
 
+Ce que le moteur n'exécute pas, comme les skills de `sike` et leurs scripts, se teste avec Node dans `plugins/<nom>/tests/*.test.mjs` : `node --test "plugins/<nom>/tests/*.test.mjs"` (Node 22.18 ou plus récent, qui retire les types d'un module `.ts` qu'importent ces tests). La CI les exécute pour chaque plugin qui en a, avec pnpm installé : les tests de `sanitize-deps` qui vérifient que pnpm fait ce que le skill attend de lui ([ADR 0014](adr/0014-lockfile-gate-scope.md)) sont sautés là où pnpm manque.
+
+## Un skill dans sike
+
+Un skill pour tous les agents est un dossier `plugins/sike/library/<skill>/` ([ADR 0013](adr/0013-skills-for-every-agent.md)), pas un nouveau plugin : son `SKILL.md` nomme ses prérequis dans le frontmatter (`metadata:` puis `requires: "node>=18 git>=2.40"`), ses scripts vont dans `scripts/`, son interrupteur dans `/config` est un champ à son nom dans le `userConfig` du manifeste, tirets changés en soulignés (`sanitize_deps`) (`"type": "boolean"`, `"title": "Skill <skill>"`, une description, `"default": true`), et `plugins/sike/tests/skills.test.mjs` vérifie sa structure sans rien changer. Ses scripts ont leur propre `plugins/sike/tests/<skill>.test.mjs`, qui travaille dans des dossiers temporaires seulement, jamais dans le dossier personnel de la personne ni sur le réseau. Nommez le skill partout où la liste se répète : `docs/{en,fr}/plugins/sike.md` (sa ligne, et celle de `/config`), `plugins/sike/README.md`, les lignes de `sike` dans `README.md`, `README.fr.md` et `docs/{en,fr}/README.md`, et les descriptions de `plugins/sike/.claude-plugin/plugin.json` et `.claude-plugin/marketplace.json`.
+
 ## Entrée de marketplace et documentation
 
 1. Ajouter l'entrée dans `.claude-plugin/marketplace.json` : `name`, `source` (`./plugins/<nom>`), `description`, `category`.

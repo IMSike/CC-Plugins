@@ -1,0 +1,29 @@
+{
+  "name": "sike",
+  "description": "IMSkills: a library of skills (mop, toolsmith, sanitize-deps…) installed at each session's start into ~/.agents/skills, for Codex, Cursor, Copilot and other agents, and linked from ~/.claude/skills for Claude Code; a skill whose prerequisites are missing is left out",
+  "author": { "name": "IMSike" },
+  "homepage": "https://github.com/IMSike/CC-Plugins/blob/main/docs/en/plugins/sike.md",
+  "repository": "https://github.com/IMSike/CC-Plugins",
+  "license": "MIT",
+  "keywords": ["skills", "agents", "codex", "cursor", "copilot", "git", "npm", "cli", "mod"],
+  "userConfig": {
+    "mop": {
+      "type": "boolean",
+      "title": "Skill mop",
+      "description": "Installe mop (ménage d'un dépôt git) pour tous les agents ; désactivé, sa copie et son lien sont retirés",
+      "default": true
+    },
+    "toolsmith": {
+      "type": "boolean",
+      "title": "Skill toolsmith",
+      "description": "Installe toolsmith (accès en ligne de commande à un outil externe) pour tous les agents ; désactivé, sa copie et son lien sont retirés",
+      "default": true
+    },
+    "sanitize_deps": {
+      "type": "boolean",
+      "title": "Skill sanitize-deps",
+      "description": "Installe sanitize-deps (mise à jour prouvée des dépendances npm/pnpm) pour tous les agents ; désactivé, sa copie et son lien sont retirés",
+      "default": true
+    }
+  }
+}

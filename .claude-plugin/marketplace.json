@@ -16,6 +16,12 @@
       "source": "./plugins/unattended",
       "description": "Unattended sessions: in bypass mode, refuses the shell commands Claude Code would still put to a person, so that a subagent or a session nobody watches never waits for an answer that will not come",
       "category": "security"
+    },
+    {
+      "name": "sike",
+      "source": "./plugins/sike",
+      "description": "IMSkills: a library of skills (mop, toolsmith, sanitize-deps…) installed at each session's start into ~/.agents/skills for Codex, Cursor, Copilot and other agents, and linked from ~/.claude/skills for Claude Code; a skill whose prerequisites (Node, Git) are missing is left out",
+      "category": "productivity"
     }
   ]
 }
