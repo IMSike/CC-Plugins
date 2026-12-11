@@ -4,7 +4,7 @@
 
 ## Pour commencer
 
-Prérequis : Git et [Claude Code](https://code.claude.com) (une version qui gère les hooks de fonction : 2.1.332 ou plus récente).
+Prérequis : Git et [Claude Code](https://code.claude.com) (une version qui gère les hooks de fonction : 2.1.332 ou plus récente, 2.1.337 pour `sike`), et Node 22.18 ou plus récent pour lancer les tests Node de `sike`.
 
 ```sh
 git clone https://github.com/IMSike/CC-Plugins.git
@@ -20,7 +20,7 @@ Une session lancée avec `--plugin-dir` recharge le plugin à chaque enregistrem
 
 ## Principes
 
-- **Aucune dépendance à l'exécution** : un plugin n'a besoin que de Claude Code (ni Node, ni `jq`, ni script shell) ; il atteint la session, les réglages et l'environnement par `$`. Seul un outil fourni par le système lui-même peut être lancé, par `$.process.run`, quand l'API n'offre pas d'autre moyen et qu'un ADR dit pourquoi ([ADR 0003](docs/fr/adr/0003-system-process-list.md)), ou, de même, un outil tiers facultatif détecté à l'exécution, dont l'absence ne change rien, seulement interrogé en lecture seule ([ADR 0009](docs/fr/adr/0009-clickable-paths.md)).
+- **Aucune dépendance à l'exécution** : un plugin n'a besoin que de Claude Code (ni Node, ni `jq`, ni script shell) ; il atteint la session, les réglages et l'environnement par `$`. Seul un outil fourni par le système lui-même peut être lancé, par `$.process.run`, quand l'API n'offre pas d'autre moyen et qu'un ADR dit pourquoi ([ADR 0003](docs/fr/adr/0003-system-process-list.md)), ou, de même, un outil tiers facultatif détecté à l'exécution, dont l'absence ne change rien, seulement interrogé en lecture seule ([ADR 0009](docs/fr/adr/0009-clickable-paths.md)). Les skills de `sike`, pas son module de hooks, peuvent avoir besoin d'outils (Node, Git), vérifiés quand il les installe ([ADR 0013](docs/fr/adr/0013-skills-for-every-agent.md)).
 - **Discret par défaut** : un plugin ne bloque ni ne ralentit jamais la session ; un hook en échec est ignoré par le moteur, et un hook passe la main (`next(e)`) dès qu'il n'a rien à ajouter.
 - **Aucun secret, aucune donnée personnelle, aucun chemin propre à une machine** dans le dépôt.
 - **Documenté** : chaque fonctionnalité est expliquée (ce qu'elle affiche ou fait, implications, comment la désactiver), dans les deux langues.
@@ -79,7 +79,7 @@ La première version est `v0.0.0`. Pas de changelog pour l'instant. Les plugins 
 ## Pull requests
 
 1. Partir de `main`.
-2. `claude plugin validate` et `claude plugin test` passent, et le changement a été essayé dans une session `--plugin-dir`.
+2. `claude plugin validate`, `claude plugin test` et, pour un plugin qui a des `tests/*.test.mjs` (sike), `node --test "plugins/<nom>/tests/*.test.mjs"` passent, et le changement a été essayé dans une session `--plugin-dir`.
 3. Documentation à jour dans les deux langues.
 4. Titre conforme à la convention de commit (il devient le message du commit lors d'un squash merge).
 

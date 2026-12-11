@@ -4,7 +4,7 @@
 
 ## Getting started
 
-Requirements: Git and [Claude Code](https://code.claude.com) (a version with function hooks: 2.1.332 or later).
+Requirements: Git and [Claude Code](https://code.claude.com) (a version with function hooks: 2.1.332 or later, 2.1.337 for `sike`), and Node 22.18 or later to run the Node tests of `sike`.
 
 ```sh
 git clone https://github.com/IMSike/CC-Plugins.git
@@ -20,7 +20,7 @@ A session started with `--plugin-dir` reloads the plugin each time a file is sav
 
 ## Principles
 
-- **No runtime dependency**: a plugin needs Claude Code and nothing else (no Node, no `jq`, no shell script); it reaches the session, the settings and the environment through `$`. Only a tool the system itself ships may be run, through `$.process.run`, when the API offers no other way and an ADR says why ([ADR 0003](docs/en/adr/0003-system-process-list.md)), or, likewise, an optional third-party tool detected at run time, whose absence changes nothing, only queried read-only ([ADR 0009](docs/en/adr/0009-clickable-paths.md)).
+- **No runtime dependency**: a plugin needs Claude Code and nothing else (no Node, no `jq`, no shell script); it reaches the session, the settings and the environment through `$`. Only a tool the system itself ships may be run, through `$.process.run`, when the API offers no other way and an ADR says why ([ADR 0003](docs/en/adr/0003-system-process-list.md)), or, likewise, an optional third-party tool detected at run time, whose absence changes nothing, only queried read-only ([ADR 0009](docs/en/adr/0009-clickable-paths.md)). The skills of `sike`, not its hooks module, may need tools (Node, Git), checked when it installs them ([ADR 0013](docs/en/adr/0013-skills-for-every-agent.md)).
 - **Quiet by default**: a plugin never blocks or slows the session; a failing hook is skipped by the engine, and a hook passes (`next(e)`) whenever it has nothing to add.
 - **No secrets, no personal data, no machine-specific paths** in the repository.
 - **Documented**: each feature explained (what it shows or does, implications, how to turn it off), in both languages.
@@ -79,7 +79,7 @@ The first version is `v0.0.0`. There is no changelog for now. Plugins carry no `
 ## Pull requests
 
 1. Branch from `main`.
-2. `claude plugin validate` and `claude plugin test` pass, and the change was tried in a `--plugin-dir` session.
+2. `claude plugin validate`, `claude plugin test` and, for a plugin with `tests/*.test.mjs` (sike), `node --test "plugins/<name>/tests/*.test.mjs"` pass, and the change was tried in a `--plugin-dir` session.
 3. Documentation updated in both languages.
 4. Title following the commit convention (it becomes the commit message on squash merge).
 

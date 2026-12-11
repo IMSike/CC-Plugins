@@ -18,7 +18,7 @@ Read before changing anything:
 2. **Never install global tools** (npm packages, TypeScript…) "to test" without asking. `npx` in a temporary folder is fine for a one-off type check.
 3. **No secrets, personal data or machine-specific paths** in the repository: it is public. A path is read from the engine (`$.session.cwd()`, `$.env.get('USERPROFILE')`), never written down.
 4. **Do not settle open design questions alone**: present the mechanism, the alternatives and a recommendation, then let the maintainer decide. Significant decisions go in an ADR (`docs/{en,fr}/adr/NNNN-title.md`: context, decision, consequences).
-5. **No runtime dependency** outside Claude Code itself: a hooks module reaches everything through `$` (no Node, no `jq`, no shell script). The exceptions are what the system itself ships, run through `$.process.run` when the API offers no other way, as dx's process list ([ADR 0003](docs/en/adr/0003-system-process-list.md)), and an optional third-party tool detected at run time, whose absence changes nothing, queried read-only through `$.process.run`, as herdr's plugin list for dx's clickable paths ([ADR 0009](docs/en/adr/0009-clickable-paths.md)): a new use needs an ADR.
+5. **No runtime dependency** outside Claude Code itself: a hooks module reaches everything through `$` (no Node, no `jq`, no shell script). The exceptions are what the system itself ships, run through `$.process.run` when the API offers no other way, as dx's process list ([ADR 0003](docs/en/adr/0003-system-process-list.md)), and an optional third-party tool detected at run time, whose absence changes nothing, queried read-only through `$.process.run`, as herdr's plugin list for dx's clickable paths ([ADR 0009](docs/en/adr/0009-clickable-paths.md)): a new use needs an ADR. The skills of the `sike` plugin, not its hooks module, may need tools (Node, Git), named in each `SKILL.md`'s `metadata.requires` and checked at installation ([ADR 0013](docs/en/adr/0013-skills-for-every-agent.md)).
 6. The function-hook API is **early access**: the declaration file written by the engine (`plugins/<name>/.claude-plugin/types/claude-code/index.d.ts`, or the one the `plugin-authoring` skill names) is the authority, not memory.
 
 ## Documentation
@@ -44,6 +44,7 @@ Before proposing a change, for each plugin touched:
 claude plugin validate .                 # the marketplace
 claude plugin validate plugins/<name>    # the plugin: manifest, hooks, state contract
 claude plugin test plugins/<name>        # its *.test.ts(x), no effect on the system
+node --test "plugins/<name>/tests/*.test.mjs"   # if the plugin has such tests (sike: its skills), Node 22.18+
 ```
 
 ## Git

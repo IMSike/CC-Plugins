@@ -25,6 +25,10 @@ jobs:
       - name: Install Claude Code
         run: npm install --global @anthropic-ai/claude-code
 
+      # sanitize-deps's tests hold pnpm to what the skill expects of it (docs/en/adr/0014-lockfile-gate-scope.md)
+      - name: Install pnpm
+        run: npm install --global pnpm
+
       - name: Validate the marketplace
         run: claude plugin validate .
 
@@ -36,6 +40,9 @@ jobs:
             claude plugin validate "$plugin" || failed=1
             if find "$plugin" -name '*.test.ts' -o -name '*.test.tsx' | grep -q .; then
               claude plugin test "$plugin" || failed=1
+            fi
+            if ls "$plugin"tests/*.test.mjs >/dev/null 2>&1; then
+              node --test "$plugin"tests/*.test.mjs || failed=1
             fi
             echo "::endgroup::"
           done
