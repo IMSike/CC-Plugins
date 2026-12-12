@@ -8,7 +8,7 @@
 |---|---|
 | [dx](plugins/dx.md) | Status band: model, effort, directory, context and usage-limit gauges; subagents and background tasks; notes and settings panes; on Windows, a clipboard repair for Remote Desktop and, inside herdr, clickable paths; a search of the conversation |
 | [unattended](plugins/unattended.md) | In bypass mode, the shell commands Claude Code would still put to a person refused with its own reason, so that nobody's answer is awaited; a journal of the refusals |
-| [sike](plugins/sike.md) | IMSkills: the skills `mop`, `toolsmith`, `sanitize-deps` and `ask-user`, installed at each session's start for every agent (`~/.agents/skills`, linked from `~/.claude/skills`), prerequisites checked; `/sike` and `/sike retirer` |
+| [sike](plugins/sike.md) | IMSkills: the skills `mop`, `toolsmith`, `sanitize-deps`, `ask-user` and `altitude`, installed at each session's start for every agent (`~/.agents/skills`, linked from `~/.claude/skills`), prerequisites checked; `/sike` and `/sike retirer` |
 
 ## Contributing
 

@@ -1,6 +1,6 @@
 {
   "name": "sike",
-  "description": "IMSkills: a library of skills (mop, toolsmith, sanitize-deps, ask-user…) installed at each session's start into ~/.agents/skills, for Codex, Cursor, Copilot and other agents, and linked from ~/.claude/skills for Claude Code; a skill whose prerequisites are missing is left out",
+  "description": "IMSkills: a library of skills (mop, toolsmith, sanitize-deps, ask-user, altitude…) installed at each session's start into ~/.agents/skills, for Codex, Cursor, Copilot and other agents, and linked from ~/.claude/skills for Claude Code; a skill whose prerequisites are missing is left out",
   "author": { "name": "IMSike" },
   "homepage": "https://github.com/IMSike/CC-Plugins/blob/main/docs/en/plugins/sike.md",
   "repository": "https://github.com/IMSike/CC-Plugins",
@@ -29,6 +29,12 @@
       "type": "boolean",
       "title": "Skill ask-user",
       "description": "Installe ask-user (questions posées dans une page HTML locale) pour tous les agents ; désactivé, sa copie et son lien sont retirés",
+      "default": true
+    },
+    "altitude": {
+      "type": "boolean",
+      "title": "Skill altitude",
+      "description": "Installe altitude (remonter d'une tâche au résultat qu'elle sert, trois niveaux d'ambition) pour tous les agents ; désactivé, sa copie et son lien sont retirés",
       "default": true
     }
   }

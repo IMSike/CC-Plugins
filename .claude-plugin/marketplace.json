@@ -20,7 +20,7 @@
     {
       "name": "sike",
       "source": "./plugins/sike",
-      "description": "IMSkills: a library of skills (mop, toolsmith, sanitize-deps, ask-user…) installed at each session's start into ~/.agents/skills for Codex, Cursor, Copilot and other agents, and linked from ~/.claude/skills for Claude Code; a skill whose prerequisites (Node, Git) are missing is left out",
+      "description": "IMSkills: a library of skills (mop, toolsmith, sanitize-deps, ask-user, altitude…) installed at each session's start into ~/.agents/skills for Codex, Cursor, Copilot and other agents, and linked from ~/.claude/skills for Claude Code; a skill whose prerequisites (Node, Git) are missing is left out",
       "category": "productivity"
     }
   ]

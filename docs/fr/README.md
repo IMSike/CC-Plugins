@@ -8,7 +8,7 @@
 |---|---|
 | [dx](plugins/dx.md) | Bandeau d'état : modèle, effort, répertoire, jauges de contexte et de limites d'utilisation ; sous-agents et tâches en arrière-plan ; panneaux de notes et de réglages ; sous Windows, réparation du presse-papiers pour le Bureau à distance et, dans herdr, chemins cliquables ; recherche dans la conversation |
 | [unattended](plugins/unattended.md) | En mode bypass, les commandes shell que Claude Code soumettrait encore à une personne refusées avec sa propre raison, pour qu'aucune réponse ne soit attendue ; un journal des refus |
-| [sike](plugins/sike.md) | IMSkills : les skills `mop`, `toolsmith`, `sanitize-deps` et `ask-user`, installés au démarrage de chaque session pour tous les agents (`~/.agents/skills`, liés depuis `~/.claude/skills`), prérequis vérifiés ; `/sike` et `/sike retirer` |
+| [sike](plugins/sike.md) | IMSkills : les skills `mop`, `toolsmith`, `sanitize-deps`, `ask-user` et `altitude`, installés au démarrage de chaque session pour tous les agents (`~/.agents/skills`, liés depuis `~/.claude/skills`), prérequis vérifiés ; `/sike` et `/sike retirer` |
 
 ## Contribuer
 
