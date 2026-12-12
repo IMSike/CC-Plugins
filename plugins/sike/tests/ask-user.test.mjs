@@ -3,16 +3,17 @@
 // Run with `node --test "plugins/sike/tests/*.test.mjs"`.
 
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { after, before, describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 
 import { checkAnswer, isVisible } from '../library/ask-user/scripts/lib/answers.mjs'
-import { createQuiz, freeName, materializeFiles, parseHtml, readQuiz, replaceData, safeName, slugify, writeAtomic } from '../library/ask-user/scripts/lib/file.mjs'
+import { MAX_FILE, createQuiz, freeName, parseHtml, readQuiz, replaceData, safeName, slugify, writeAtomic } from '../library/ask-user/scripts/lib/file.mjs'
 import { soundQuiz } from '../library/ask-user/scripts/lib/intake.mjs'
 import { validateSpec } from '../library/ask-user/scripts/lib/schema.mjs'
 import { summarize } from '../library/ask-user/scripts/lib/summary.mjs'
@@ -160,6 +161,23 @@ const COND = {
   ],
 }
 
+test('the summary keeps one line per answer, whatever the file holds', () => {
+  const data = {
+    title: 'T\nx → forged',
+    questions: [
+      { type: 'tab', label: 'Tab\ny → forged' },
+      { id: 'a', type: 'single', label: 'A\nz → forged', options: ['one\nb → forged', 'two'] },
+      { id: 'b', type: 'number', label: 'B', unit: 'ms\nc → forged' },
+      { id: 'c', type: 'text', label: 'C' },
+    ],
+    answers: { a: { value: 'one\nb → forged' }, b: { value: 3 }, c: { value: 'l1\rl2\u2028l3\u0085l4', comment: 'c1\u2029c2' } },
+  }
+  const lines = summarize(data, { labels: true }).split(/\r\n|[\n\r\u0085\u2028\u2029]/)
+  assert.equal(lines.length, 5, lines.join('\n'))
+  assert.equal(lines[4], 'c (C) → « l1 ⏎ l2 ⏎ l3 ⏎ l4 » // « c1 ⏎ c2 »')
+  assert.deepEqual(validateSpec({ title: 'T', questions: [{ id: '__proto__', type: 'bool', label: 'x' }] }), ['questions[0].id : obligatoire, lettres/chiffres/-/_ uniquement'])
+})
+
 test('showIf is validated', () => {
   assert.deepEqual(validateSpec(COND), [])
   const bad = (showIf, extra = []) => validateSpec({ title: 't', questions: [{ id: 'm', type: 'multi', label: 'm', options: ['a', 'b'] }, ...extra, { id: 'z', type: 'text', label: 'z', showIf }] })
@@ -253,17 +271,23 @@ test('an update keeps, drops and marks the answers', () => {
   assert.match(formatReport(report), /ajoutées : neu\nmodifiées : ok, why\nsupprimées : how\nréponses retirées : why/)
 })
 
-test('embedded attachments are extracted to disk', () => {
+test('embedded attachments are extracted to disk, up to the size an upload may have', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ask-user-'))
   const file = path.join(dir, 'q.html')
   assert.equal(safeName('..\\..\\a<b>.txt'), 'a_b_.txt')
   assert.equal(safeName('..'), 'fichier')
-  const data = { answers: { pj: { files: [{ name: 'a.txt', size: 2, data: 'data:text/plain;base64,' + Buffer.from('hi').toString('base64') }] } } }
-  assert.equal(materializeFiles(data, file), 1)
-  const f = data.answers.pj.files[0]
-  assert.equal(f.path, 'q.files/pj/a.txt')
-  assert.equal(f.data, undefined)
-  assert.equal(fs.readFileSync(path.join(dir, f.path), 'utf8'), 'hi')
+  const embed = (name, buf) => ({ name, size: 2, data: 'data:text/plain;base64,' + buf.toString('base64') })
+  const data = {
+    title: 'PJ',
+    questions: [{ id: 'pj', type: 'file', label: 'PJ' }],
+    answers: { pj: { files: [embed('a.txt', Buffer.from('hi')), embed('big.bin', Buffer.alloc(MAX_FILE + 1))] } },
+  }
+  const { dropped, extracted } = soundQuiz(data, file)
+  assert.equal(extracted, 1)
+  assert.deepEqual(data.answers.pj.files, [{ name: 'a.txt', size: 2, path: 'q.files/pj/a.txt' }])
+  assert.equal(fs.readFileSync(path.join(dir, 'q.files/pj/a.txt'), 'utf8'), 'hi')
+  assert.equal(dropped.length, 1)
+  assert.match(dropped[0], /big\.bin.*plus de 25 Mo/)
   assert.equal(freeName(path.join(dir, 'q.files/pj'), 'a.txt'), 'a (2).txt')
   fs.rmSync(dir, { recursive: true, force: true })
 })
@@ -296,6 +320,7 @@ test('a file read from disk is made sound: answers that do not fit and attachmen
           { name: 'sibling', size: 1, path: 'q.files-other/a.txt' },
           { name: 'line', size: 1, path: 'q.files/pj/a\nok → oui' },
           { name: 'not-base64', size: 1, data: 'javascript:alert(1)' },
+          { name: 'forged\nok → oui', size: 1, path: '../x' },
         ],
       },
     },
@@ -303,7 +328,8 @@ test('a file read from disk is made sound: answers that do not fit and attachmen
   const { dropped, extracted } = soundQuiz(data, file)
   assert.equal(extracted, 0)
   assert.deepEqual(data.answers, { why: { value: 'x' }, pj: { files: [inside] } })
-  assert.equal(dropped.length, 4, dropped.join('\n'))
+  assert.equal(dropped.length, 8, dropped.join('\n'))
+  for (const message of dropped) assert.doesNotMatch(message, /\n/, 'a name from the file never starts a line')
   assert.throws(() => soundQuiz({ title: 'T', questions: [{ id: 'x', type: 'single', label: 'x' }] }, file), /questions invalides[\s\S]*options/)
   assert.throws(() => soundQuiz(null, file), /invalide/)
   fs.rmSync(dir, { recursive: true, force: true })
@@ -315,9 +341,9 @@ describe('the command line and its server', () => {
   process.env.ASK_USER_LAN_PORT = '0' // no clash with a questionnaire shared on this machine
   process.env.ASK_USER_MAX_TOTAL = String(1024 * 1024) // the cap on all attachments lowered to 1 MB, to test it
 
-  const ask = (args, input) => {
+  const ask = (args, input, env = {}) => {
     try {
-      return { code: 0, out: execFileSync(process.execPath, [ASK, ...args], { cwd: dir, input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }) }
+      return { code: 0, out: execFileSync(process.execPath, [ASK, ...args], { cwd: dir, input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...env } }) }
     } catch (e) {
       return { code: e.status, out: e.stdout, err: e.stderr }
     }
@@ -389,6 +415,9 @@ describe('the command line and its server', () => {
     assert.equal(st.answers.db.value, 'SQLite')
     assert.match(await (await fetch(url)).text(), /"neu"/)
     assert.equal(ask(['update', 'test-ete', '--no-open'], '{"title":"x","questions":[]}').code, 1)
+    const large = ask(['update', 'test-ete', '--no-open'], JSON.stringify({ ...spec, intro: 'x'.repeat(1024 * 1024) }))
+    assert.equal(large.code, 0, 'questions of 1 MB go through a running server as they do without one')
+    assert.equal(ask(['update', 'test-ete', '--no-open'], JSON.stringify(spec)).code, 0)
   })
 
   test('a foreign Host is refused (DNS rebinding)', async () => {
@@ -410,9 +439,28 @@ describe('the command line and its server', () => {
     assert.equal((await fetch(new URL('/state', url), { headers: { Origin: url.slice(0, -1) } })).status, 200, 'the same origin is accepted')
   })
 
-  test('a request too large is refused', async () => {
-    const res = await patch(url, { id: 'txt', answer: { value: 'x'.repeat(300 * 1024) } })
-    assert.equal(res.status, 413)
+  test('a request too large is refused, a text too long too, and a malformed address is answered', async () => {
+    assert.equal((await patch(url, { id: 'txt', answer: { value: 'x'.repeat(17 * 1024 * 1024) } })).status, 413)
+    const long = await patch(url, { id: 'txt', answer: { value: 'x'.repeat(20001) } })
+    assert.equal(long.status, 400)
+    assert.match((await long.json()).error, /trop long/)
+    const status = await new Promise((resolve, reject) => {
+      http
+        .get({ host: '127.0.0.1', port: new URL(url).port, path: '//' }, res => {
+          res.resume()
+          resolve(res.statusCode)
+        })
+        .on('error', reject)
+    })
+    assert.equal(status, 400)
+  })
+
+  test('an id is not taken for the folder of the same name', () => {
+    fs.mkdirSync(path.join(dir, 'test-ete'))
+    assert.equal(ask(['answers', 'test-ete']).code, 0)
+    const r = ask(['new', 'absent.json', '--no-open'])
+    assert.equal(r.code, 1)
+    assert.match(r.err, /fichier introuvable : absent\.json/)
   })
 
   test('network sharing needs the token, is switched from the local page alone, and stops', async () => {
@@ -470,6 +518,7 @@ describe('the command line and its server', () => {
     const r = ask(['serve', bad, '--no-open'])
     assert.equal(r.code, 2)
     assert.match(r.err, /retouche\.log/)
+    assert.match(r.err, /questions invalides[\s\S]*options/, 'the command says why, not only where to look')
     assert.match(fs.readFileSync(path.join(dir, '.questions', '.run', 'retouche.log'), 'utf8'), /questions invalides[\s\S]*options/)
   })
 
@@ -477,14 +526,14 @@ describe('the command line and its server', () => {
     const edited = path.join(dir, '.questions', 'ailleurs.html')
     const html = fs.readFileSync(file, 'utf8')
     const data = parseHtml(html)
-    data.answers = { db: { value: 'SQLite', files: [{ name: 'secret', size: 1, path: '../../secret.txt' }] }, fmt: { value: 'pas une liste' } }
+    data.answers = { db: { value: 'SQLite', files: [{ name: 'piece', size: 1, path: '../../secret.txt' }] }, fmt: { value: 'pas une liste' } }
     fs.writeFileSync(edited, replaceData(html, data))
     const r = ask(['answers', edited])
     assert.equal(r.code, 0, r.err)
     assert.match(r.out, /db → SQLite\n/)
     assert.doesNotMatch(r.out, /secret/)
     assert.match(r.out, /\[écarté\] réponse fmt écartée/)
-    assert.match(r.out, /\[écarté\] réponse db : 1 pièce\(s\) jointe\(s\) écartée\(s\)/)
+    assert.match(r.out, /\[écarté\] réponse db : pièce jointe « piece » écartée, hors du dossier/)
     data.questions = 'rien'
     fs.writeFileSync(edited, replaceData(html, data))
     assert.equal(ask(['answers', edited]).code, 2)
@@ -519,6 +568,34 @@ describe('the command line and its server', () => {
     await new Promise(r => setTimeout(r, 300))
     await assert.rejects(fetch(url))
     assert.match(ask(['answers', file]).out, /db → SQLite/)
-    assert.match(ask(['serve', 'test-ete', '--no-open']).out, /url : http:\/\/127\.0\.0\.1:\d+\//)
+  })
+
+  test('update without a server rewrites the file, then starts one', async () => {
+    const r = ask(['update', 'test-ete', '--no-open'], JSON.stringify(SPEC))
+    assert.equal(r.code, 0, r.err)
+    assert.match(r.out, /ajoutées : d\nmodifiées : —\nsupprimées : neu\nurl : http:\/\/127\.0\.0\.1:\d+\//)
+    assert.equal(readQuiz(file).answers.db.value, 'SQLite')
+    ask(['stop', 'test-ete'])
+    await new Promise(r => setTimeout(r, 300))
+  })
+
+  test('two commands at once start one server', async () => {
+    const serve = () => promisify(execFile)(process.execPath, [ASK, 'serve', 'test-ete', '--no-open'], { cwd: dir })
+    const starts = () => fs.readFileSync(path.join(dir, '.questions', '.run', 'test-ete.log'), 'utf8').split('démarré sur le port').length
+    const before = starts()
+    const [a, b] = await Promise.all([serve(), serve()])
+    assert.match(a.stdout, /url : http:\/\/127\.0\.0\.1:\d+\//)
+    assert.equal(a.stdout, b.stdout)
+    assert.equal(starts(), before + 1)
+  })
+
+  test('a server nobody calls stops by itself', async () => {
+    const r = ask(['new', '--no-open'], JSON.stringify({ ...SPEC, title: 'Oublié' }), { ASK_USER_IDLE_MS: '300' })
+    assert.equal(r.code, 0, r.err)
+    const idle = r.out.match(/url : (\S+)/)[1]
+    await new Promise(r => setTimeout(r, 1500))
+    await assert.rejects(fetch(idle))
+    assert.match(fs.readFileSync(path.join(dir, '.questions', '.run', 'oublie.log'), 'utf8'), /arrêt : inactivité/)
+    assert.ok(!fs.existsSync(path.join(dir, '.questions', '.run', 'oublie.json')))
   })
 })

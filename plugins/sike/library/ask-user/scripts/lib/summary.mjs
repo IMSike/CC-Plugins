@@ -1,9 +1,16 @@
 // The answers' text summary, one line per question or form field.
 import { emptyValue, hasValue, isMarker, isTreated, isVisible, scaleBounds } from './answers.mjs'
 
-const quote = s => `« ${String(s).replace(/\r?\n/g, ' ⏎ ').trim()} »`
+// What the summary prints comes from the file, which may come back edited: nothing in it starts a
+// line of its own, or it could pass for another question's answer.
+const BREAKS = /\r\n|[\n\r\u0085\u2028\u2029]/g
+export const oneLine = s =>
+  String(s)
+    .replace(BREAKS, ' ')
+    .replace(/[\u0000-\u001f\u007f]/g, '')
+const quote = s => `« ${oneLine(String(s).replace(BREAKS, ' ⏎ ')).trim()} »`
 
-export function formatValue(q, a) {
+function formatValue(q, a) {
   if (!a) return ''
   const parts = []
   const v = a.value
@@ -82,5 +89,5 @@ export function summarize(data, { labels = false, filePath = f => f.path || f.na
       out.push(`${head} → ${hasValue(f, fa) ? formatValue(f, fa) : '(sans réponse)'}`)
     }
   }
-  return out.join('\n')
+  return out.map(oneLine).join('\n')
 }

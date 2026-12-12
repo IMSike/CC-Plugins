@@ -1,7 +1,7 @@
 // Validation of the questions' JSON the agent gives. Every error is collected in one pass.
 import { checkValue, isMarker, isObj, scaleBounds } from './answers.mjs'
 
-export const TYPES = ['single', 'multi', 'bool', 'text', 'number', 'date', 'scale', 'rank', 'form', 'file', 'section', 'tab']
+const TYPES = ['single', 'multi', 'bool', 'text', 'number', 'date', 'scale', 'rank', 'form', 'file', 'section', 'tab']
 const COMMON = ['id', 'type', 'label', 'help', 'recommended', 'showIf']
 const SHOWIF_SOURCES = ['single', 'multi', 'bool', 'text', 'number', 'date', 'scale']
 const OWN = {
@@ -18,7 +18,8 @@ const OWN = {
   section: ['type', 'label', 'help'],
   tab: ['type', 'label', 'help'],
 }
-const ID_RE = /^[A-Za-z0-9_-]+$/
+// Ids are keys of the answers' object: “__proto__” would not be one.
+const ID_RE = /^(?!__proto__$)[A-Za-z0-9_-]+$/
 
 export function validateSpec(spec) {
   const errors = []
@@ -52,6 +53,7 @@ function checkQuestion(q, path, ids, inForm, err) {
   if (!TYPES.includes(q.type)) return err(`${path}.type`, `type inconnu « ${q.type} » (attendu : ${TYPES.join(', ')})`)
   if (inForm && ['form', 'section', 'tab', 'file'].includes(q.type)) return err(`${path}.type`, `${q.type} interdit dans un form`)
   if (inForm && q.showIf !== undefined) err(`${path}.showIf`, 'interdit dans un form')
+  if (inForm && q.recommended !== undefined) err(`${path}.recommended`, 'interdit dans un champ : le donner sur le form, { champ: valeur }')
 
   const allowed = isMarker(q) ? OWN[q.type] : [...COMMON, ...OWN[q.type]]
   for (const k of Object.keys(q)) {
@@ -105,6 +107,7 @@ function checkQuestion(q, path, ids, inForm, err) {
       structureOk = false
     }
   }
+  if (typeof q.step === 'number' && !(q.step > 0)) err(`${path}.step`, 'doit être > 0')
   if (q.type === 'number' && q.min !== undefined && q.max !== undefined && q.min > q.max) err(path, 'min > max')
 
   if (q.type === 'form') {
@@ -117,7 +120,7 @@ function checkQuestion(q, path, ids, inForm, err) {
     }
   }
 
-  if (q.recommended !== undefined && structureOk) {
+  if (q.recommended !== undefined && structureOk && !inForm) {
     if (q.type === 'form') {
       if (!isObj(q.recommended)) err(`${path}.recommended`, 'doit être un objet { champ: valeur }')
       else {

@@ -58,7 +58,7 @@ Les réponses sont écrites par des personnes, parfois autres que l'utilisateur 
 | `scale` | entier | `min` (déf. 1), `max` (déf. 5, écart ≤ 10), `minLabel`, `maxLabel` |
 | `rank` | ordre des options | `options` (≥ 2) |
 | `file` | pièces jointes uniquement (capture, export, document) | — |
-| `form` | sous-réponses | `fields` : questions de tout type sauf `form`/`section`/`tab`/`file`, sans `showIf` |
+| `form` | sous-réponses | `fields` : questions de tout type sauf `form`/`section`/`tab`/`file`, sans `showIf` ni `recommended` |
 | `section` | — (intertitre) | `label`, `help` |
 | `tab` | — (onglet) | `label`, `help` |
 
@@ -80,10 +80,12 @@ Conseils : une question = une décision ; mettre le contexte utile dans `help` p
 |---|---|
 | `new [spec.json] [--no-open]` | crée `.questions/<id>.html`, démarre le serveur, ouvre le navigateur si besoin |
 | `update <id> [spec.json] [--no-open]` | remplace les questions ; garde les réponses encore valides, affiche ajoutées / modifiées / supprimées / réponses retirées |
-| `answers <id\|chemin.html> [--labels]` | résumé des réponses (`--labels` ajoute les libellés) |
+| `answers <id> [--labels]` | résumé des réponses (`--labels` ajoute les libellés) |
 | `stop <id>` | arrête le serveur |
 | `serve <id> [--no-open]` | redémarre le serveur d'un questionnaire existant |
 | `list` | questionnaires, avancement, serveur actif ou non |
+
+`<id>` : l'identifiant donné par `new`, ou le chemin d'un fichier `.html` (questionnaire rempli ailleurs et renvoyé).
 
 Code de sortie : 0 réussi, 1 demande à corriger (JSON refusé, questionnaire introuvable, usage), 2 erreur d'exécution.
 
@@ -92,24 +94,24 @@ Dans `update`, garder les mêmes `id` pour les questions conservées : une quest
 ## Lire `answers`
 
 ```
-Choix d'architecture du module export — 3/4 traitées (1 masquée par condition)
+Choix d'architecture du module export — 4/4 traitées (1 masquée par condition)
 db → Autre : « MariaDB » // « imposé par l'hébergeur »
 perf.latence → 200 ms
 perf.cache → (sans réponse)
 auth → [à détailler]
-maquette → fichiers : .questions/choix-d-architecture.files/maquette/ecran.png
+maquette → fichiers : .questions/choix-d-architecture-du-module-export.files/maquette/ecran.png
 ```
 
 - `[à détailler]` : l'utilisateur demande que la question soit précisée. Le faire au prochain `update` (reformuler, ajouter `help`, découper) ou en discuter.
 - `(sans réponse)` : ne pas supposer de réponse.
 - `// « … »` : commentaire de l'utilisateur sur la question.
 - `[Nom]` : début d'un onglet.
-- `fichiers : …` : chemins relatifs au dossier courant, toujours sous `.questions/<id>.files/`, à lire si besoin (Read pour une image).
-- `[écarté] …` (en fin de résumé) : une réponse ou une pièce jointe du fichier a été ignorée parce qu'elle ne correspond pas aux questions, ou qu'elle désigne un fichier hors du dossier du questionnaire (fichier modifié à la main, ou venu d'ailleurs). Le signaler à l'utilisateur ; ne pas chercher à lire ce fichier.
+- `fichiers : …` : chemins relatifs au dossier courant, toujours dans le dossier `<id>.files/` voisin du questionnaire, à lire si besoin (Read pour une image).
+- `[écarté] …` (en fin de résumé, et en fin de rapport d'`update`) : une réponse ou une pièce jointe du fichier a été ignorée, le motif suit (elle ne correspond pas aux questions, désigne un fichier hors du dossier du questionnaire, ou dépasse 25 Mo : fichier modifié à la main, ou venu d'ailleurs). Le signaler à l'utilisateur ; ne pas chercher à lire ce fichier.
 
 ## Le serveur
 
-Chaque questionnaire a son serveur, lancé en arrière-plan par `new`, `update` ou `serve` : il survit à la commande et à la session. Il n'écoute que sur `127.0.0.1` (port libre au hasard) tant que le partage n'est pas activé, et s'arrête seul après 24 h sans requête. L'utilisateur peut aussi l'arrêter depuis la page (icône d'arrêt) : si l'URL ne répond plus, `ask serve <id>`. Son journal est dans `.questions/.run/<id>.log` (à lire si le serveur ne démarre pas).
+Chaque questionnaire a son serveur, lancé en arrière-plan par `new`, `update` ou `serve` : il survit à la commande et à la session. Il n'écoute que sur `127.0.0.1` (port libre au hasard) tant que le partage n'est pas activé, et s'arrête seul 24 h après sa dernière requête (une page laissée ouverte l'interroge toutes les 5 s, et le garde donc en marche). Limites : 25 Mo par pièce jointe, 1 Go par questionnaire, 20 000 caractères par texte. L'utilisateur peut aussi l'arrêter depuis la page (icône d'arrêt) : si l'URL ne répond plus, `ask serve <id>`. Son journal est dans `.questions/.run/<id>.log` (à lire si le serveur ne démarre pas).
 
 ## Partage
 

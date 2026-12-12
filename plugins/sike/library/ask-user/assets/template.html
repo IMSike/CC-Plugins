@@ -58,7 +58,6 @@ button, .opt, .seg label, .tabs button, input, textarea { transition: background
 button { font: inherit; cursor: pointer; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--text); padding: 6px 12px; }
 button:hover { border-color: var(--accent-strong); }
 button.primary { border-color: var(--accent); color: var(--accent-strong); font-weight: 600; }
-button.primary.on { background: var(--accent-soft); }
 button.link { border: none; background: none; color: var(--muted); padding: 2px 4px; font-size: .82rem; text-decoration: underline; }
 button.rec { border-color: var(--rec); color: var(--rec); background: transparent; padding: 2px 10px; font-size: .82rem; }
 button.icon { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; color: var(--muted); background: transparent; }
@@ -192,21 +191,22 @@ footer.end { text-align: center; color: var(--muted); font-size: .85rem; margin-
   const CHANGED = DATA.changed || {}
   const QS = DATA.questions.filter(q => q.type !== 'section' && q.type !== 'tab')
   // Tabs are optional: a { type: 'tab' } item opens a tab that runs to the next one.
-  const TABS = []
+  const tabs = []
   if (DATA.questions.some(q => q.type === 'tab')) {
     for (const q of DATA.questions) {
-      if (q.type === 'tab') TABS.push({ label: q.label, help: q.help, items: [], qs: [] })
+      if (q.type === 'tab') tabs.push({ label: q.label, help: q.help, items: [], qs: [] })
       else {
-        if (!TABS.length) TABS.push({ label: 'Général', items: [], qs: [] })
-        const t = TABS[TABS.length - 1]
+        const t = tabs[tabs.length - 1]
         t.items.push(q)
         if (q.type !== 'section') t.qs.push(q)
       }
     }
   }
   const BY_ID = new Map(QS.map(q => [q.id, q]))
-  const MAX_UPLOAD = 25 * 1024 * 1024,
-    MAX_EMBED = 5 * 1024 * 1024
+  // The server's own limits (lib/file.mjs, lib/answers.mjs), told here before a refusal comes back.
+  const MAX_FILE = 25 * 1024 * 1024,
+    MAX_EMBED = 5 * 1024 * 1024,
+    MAX_TEXT = 20000
   const app = document.getElementById('app')
 
   let answers = JSON.parse(JSON.stringify(DATA.answers || {}))
@@ -318,19 +318,19 @@ footer.end { text-align: center; color: var(--muted); font-size: .85rem; margin-
   }
   // Minimal Markdown; everything is escaped before it is transformed.
   function md(src) {
-    const L = String(src || '')
+    const lines = String(src || '')
       .replace(/\r\n/g, '\n')
       .split('\n')
     const isList = l => /^\s*([-*]|\d+\.)\s+/.test(l)
     const isHead = l => /^#{1,3}\s/.test(l)
     let out = '',
       i = 0
-    while (i < L.length) {
-      const l = L[i]
+    while (i < lines.length) {
+      const l = lines[i]
       if (/^```/.test(l)) {
         const buf = []
         i++
-        while (i < L.length && !/^```/.test(L[i])) buf.push(L[i++])
+        while (i < lines.length && !/^```/.test(lines[i])) buf.push(lines[i++])
         i++
         out += '<pre><code>' + esc(buf.join('\n')) + '</code></pre>'
         continue
@@ -347,12 +347,12 @@ footer.end { text-align: center; color: var(--muted); font-size: .85rem; margin-
       if (isList(l)) {
         const tag = /^\s*\d+\./.test(l) ? 'ol' : 'ul',
           items = []
-        while (i < L.length && isList(L[i])) items.push(L[i++].replace(/^\s*([-*]|\d+\.)\s+/, ''))
+        while (i < lines.length && isList(lines[i])) items.push(lines[i++].replace(/^\s*([-*]|\d+\.)\s+/, ''))
         out += '<' + tag + '>' + items.map(x => '<li>' + inline(esc(x)) + '</li>').join('') + '</' + tag + '>'
         continue
       }
       const buf = []
-      while (i < L.length && L[i].trim() && !/^```/.test(L[i]) && !isHead(L[i]) && !isList(L[i])) buf.push(L[i++])
+      while (i < lines.length && lines[i].trim() && !/^```/.test(lines[i]) && !isHead(lines[i]) && !isList(lines[i])) buf.push(lines[i++])
       out += '<p>' + inline(esc(buf.join('\n'))).replace(/\n/g, '<br>') + '</p>'
     }
     return out
@@ -476,8 +476,8 @@ footer.end { text-align: center; color: var(--muted); font-size: .85rem; margin-
     }
   }
   const withToken = path => path + (TQ ? (path.includes('?') ? '&' : '?') + TQ : '')
-  async function api(method, path, body, raw) {
-    const opts = { method, cache: 'no-store' }
+  async function api(method, path, body, raw, keepalive) {
+    const opts = { method, cache: 'no-store', keepalive }
     if (raw) opts.body = raw
     else if (body) {
       opts.body = JSON.stringify(body)
@@ -488,13 +488,14 @@ footer.end { text-align: center; color: var(--muted); font-size: .85rem; margin-
     if (!res.ok) throw Object.assign(new Error(json.error || res.statusText), { status: res.status })
     return json
   }
-  async function flush(id) {
+  // leaving: the page is going away, and the request must outlive it.
+  async function flush(id, leaving) {
     if (!dirty.has(id)) return
     const sent = seq[id]
     setStatus('saving', 'Enregistrement…')
     try {
       const a = answers[id]
-      await api('PATCH', '/answers', { id, answer: a ? stripAt(a) : null })
+      await api('PATCH', '/answers', { id, answer: a ? stripAt(a) : null }, null, leaving)
       if (seq[id] === sent) dirty.delete(id)
       offline = 0
       hideBanner()
@@ -508,18 +509,24 @@ footer.end { text-align: center; color: var(--muted); font-size: .85rem; margin-
       } else goneOffline()
     }
   }
+  // What was typed and still waits for its delay leaves at once: the server's reply to an attachment
+  // replaces the whole answer, and a closed page sends nothing later.
+  function flushNow(id, leaving) {
+    clearTimeout(timers[id])
+    return flush(id, leaving)
+  }
   let stopped = false,
     pollTimer = null
   async function stopServer() {
     if (
       !confirm(
-        "Arrêter le serveur du questionnaire ?\n\nLes réponses déjà enregistrées sont gardées dans le fichier. La page et le partage réseau ne répondront plus jusqu'à ce que l'agent le relance (questionnaire « " +
+        'Arrêter le serveur du questionnaire ?\n\nLes réponses déjà enregistrées sont gardées dans le fichier. La page et le partage réseau ne répondront plus jusqu’à ce que l’agent le relance (questionnaire « ' +
           DATA.id +
           ' »).',
       )
     )
       return
-    for (const id of [...dirty]) await flush(id)
+    for (const id of [...dirty]) await flushNow(id)
     try {
       await api('POST', '/stop')
     } catch (e) {
@@ -533,9 +540,7 @@ footer.end { text-align: center; color: var(--muted); font-size: .85rem; margin-
     document.getElementById('share-btn')?.setAttribute('disabled', '')
     setStatus('offline', 'Serveur arrêté')
     showBanner(
-      'Serveur arrêté : les modifications ne sont plus enregistrées. Pour reprendre, demander à l’agent de relancer le questionnaire « ' +
-        DATA.id +
-        ' », puis rouvrir la page à l’URL qu’il donne.',
+      'Serveur arrêté : les modifications ne sont plus enregistrées. Pour reprendre, demander à l’agent de relancer le questionnaire « ' + DATA.id + ' », puis rouvrir la page à l’URL qu’il donne.',
     )
   }
   function goneOffline() {
@@ -544,7 +549,7 @@ footer.end { text-align: center; color: var(--muted); font-size: .85rem; margin-
     setStatus('offline', 'Hors ligne')
     if (offline >= 2)
       showBanner(
-        "Serveur injoignable : les réponses en cours restent dans cette page tant qu'elle est ouverte. Utilisez l’icône « Télécharger avec mes réponses » (en haut à droite) pour ne rien perdre.",
+        'Serveur injoignable : les réponses en cours restent dans cette page tant qu’elle est ouverte. Utilisez l’icône « Télécharger avec mes réponses » (en haut à droite) pour ne rien perdre.',
       )
   }
   async function poll() {
@@ -601,13 +606,14 @@ footer.end { text-align: center; color: var(--muted); font-size: .85rem; margin-
   async function addFiles(id, list) {
     for (const file of list) {
       if (SERVED) {
-        if (file.size > MAX_UPLOAD) {
-          errors[id] = file.name + ' : fichier trop gros (25 Mo max)'
+        if (file.size > MAX_FILE) {
+          errors[id] = file.name + ' : fichier trop gros (' + MAX_FILE / 1048576 + ' Mo max)'
           refreshMeta(id)
           continue
         }
         setStatus('saving', 'Envoi de ' + file.name + '…')
         try {
+          await flushNow(id)
           const r = await api('POST', '/files?id=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(file.name), null, file)
           if (r.answer) answers[id] = r.answer
           else delete answers[id]
@@ -618,7 +624,7 @@ footer.end { text-align: center; color: var(--muted); font-size: .85rem; margin-
         }
       } else {
         if (file.size > MAX_EMBED) {
-          errors[id] = file.name + ' : trop gros pour un fichier sans serveur (5 Mo max)'
+          errors[id] = file.name + ' : trop gros pour un fichier sans serveur (' + MAX_EMBED / 1048576 + ' Mo max)'
           refreshMeta(id)
           continue
         }
@@ -634,6 +640,7 @@ footer.end { text-align: center; color: var(--muted); font-size: .85rem; margin-
   async function removeFile(id, f) {
     if (SERVED && f.path) {
       try {
+        await flushNow(id)
         const r = await api('DELETE', '/files?id=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(f.name))
         if (r.answer) answers[id] = r.answer
         else delete answers[id]
@@ -675,7 +682,7 @@ footer.end { text-align: center; color: var(--muted); font-size: .85rem; margin-
         } catch {}
       }
     }
-    const data = Object.assign({}, DATA, { answers: out, updatedAt: new Date().toISOString() })
+    const data = Object.assign({}, DATA, { answers: out })
     const root = document.documentElement.cloneNode(true)
     root.removeAttribute('data-theme')
     root.querySelector('#app').innerHTML = ''
@@ -706,7 +713,9 @@ footer.end { text-align: center; color: var(--muted); font-size: .85rem; margin-
     try {
       share = await api(on ? 'POST' : 'DELETE', '/share')
     } catch (e) {
-      shareErr = e.status ? e.message : 'le serveur du questionnaire ne répond pas (arrêté ?). Demander à l’agent de relancer le questionnaire « ' + DATA.id + ' », puis rouvrir la page à l’URL donnée.'
+      shareErr = e.status
+        ? e.message
+        : 'le serveur du questionnaire ne répond pas (arrêté ?). Demander à l’agent de relancer le questionnaire « ' + DATA.id + ' », puis rouvrir la page à l’URL donnée.'
     }
     shareBusy = false
     renderShare()
@@ -810,6 +819,7 @@ footer.end { text-align: center; color: var(--muted); font-size: .85rem; margin-
         const otherOn = typeof a.other === 'string'
         const otherText = el('input', {
           type: 'text',
+          maxLength: MAX_TEXT,
           placeholder: 'Préciser…',
           value: a.other || '',
           disabled: !otherOn,
@@ -912,7 +922,7 @@ footer.end { text-align: center; color: var(--muted); font-size: .85rem; margin-
         return el('div', { class: 'scale' }, q.minLabel && el('span', { class: 'end', text: q.minLabel }), seg, q.maxLabel && el('span', { class: 'end', text: q.maxLabel }))
       }
       case 'text': {
-        const input = el(q.multiline ? 'textarea' : 'input', { type: q.multiline ? undefined : 'text', placeholder: q.placeholder || '', 'aria-label': q.label })
+        const input = el(q.multiline ? 'textarea' : 'input', { type: q.multiline ? undefined : 'text', maxLength: MAX_TEXT, placeholder: q.placeholder || '', 'aria-label': q.label })
         input.value = a.value || ''
         input.addEventListener('input', () =>
           mut(x => {
@@ -1110,7 +1120,7 @@ footer.end { text-align: center; color: var(--muted); font-size: .85rem; margin-
     }
 
     const cid = uid()
-    const comment = el('textarea', { id: cid, placeholder: 'Précision, réserve, contexte…' })
+    const comment = el('textarea', { id: cid, maxLength: MAX_TEXT, placeholder: 'Précision, réserve, contexte…' })
     comment.value = a.comment || ''
     comment.addEventListener('input', () =>
       setAnswer(
@@ -1349,7 +1359,7 @@ footer.end { text-align: center; color: var(--muted); font-size: .85rem; margin-
     if (bar) bar.style.width = (shown.length ? (100 * n) / shown.length : 0) + '%'
     if (txt) txt.textContent = n + ' / ' + shown.length + ' traitées'
     setFavicon(shown.length > 0 && n === shown.length)
-    TABS.forEach((t, i) => {
+    tabs.forEach((t, i) => {
       const c = document.getElementById('tabn-' + i)
       if (!c) return
       const vis = t.qs.filter(q => visible(q)),
@@ -1390,7 +1400,7 @@ footer.end { text-align: center; color: var(--muted); font-size: .85rem; margin-
   let activeTab = 0
   function selectTab(i, remember, toTop) {
     activeTab = i
-    TABS.forEach((_, k) => {
+    tabs.forEach((_, k) => {
       const t = document.getElementById('tab-' + k),
         p = document.getElementById('panel-' + k)
       if (t) {
@@ -1434,7 +1444,7 @@ footer.end { text-align: center; color: var(--muted); font-size: .85rem; margin-
             id: 'theme-btn',
             class: 'icon',
             onclick: () => {
-              theme = THEMES[(THEMES.indexOf(theme) + 1) % 3]
+              theme = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length]
               store.set('ask-user:theme', theme)
               applyTheme()
             },
@@ -1447,9 +1457,9 @@ footer.end { text-align: center; color: var(--muted); font-size: .85rem; margin-
       ),
       el('div', { class: 'progress' }, el('div', { class: 'bar' }, el('i', { id: 'bar' })), el('span', { id: 'ptext' }), el('button', { id: 'foldall', class: 'foldall', onclick: foldAll })),
     )
-    if (TABS.length) {
+    if (tabs.length) {
       const bar = el('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Onglets du questionnaire' })
-      TABS.forEach((t, i) =>
+      tabs.forEach((t, i) =>
         bar.append(
           el(
             'button',
@@ -1462,7 +1472,7 @@ footer.end { text-align: center; color: var(--muted); font-size: .85rem; margin-
                 const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
                 if (d) {
                   e.preventDefault()
-                  selectTab((i + d + TABS.length) % TABS.length)
+                  selectTab((i + d + tabs.length) % tabs.length)
                   document.getElementById('tab-' + activeTab).focus()
                 }
               },
@@ -1496,8 +1506,8 @@ footer.end { text-align: center; color: var(--muted); font-size: .85rem; margin-
         } else into.append(renderQuestion(q, ++n))
       }
     }
-    if (TABS.length) {
-      TABS.forEach((t, i) => {
+    if (tabs.length) {
+      tabs.forEach((t, i) => {
         const panel = el('div', { class: 'tabpanel', role: 'tabpanel', id: 'panel-' + i, 'aria-labelledby': 'tab-' + i })
         if (t.help) panel.append(el('div', { class: 'intro', html: md(t.help) }))
         renderItems(t.items, panel)
@@ -1505,8 +1515,8 @@ footer.end { text-align: center; color: var(--muted); font-size: .85rem; margin-
           el(
             'div',
             { class: 'tabnav' },
-            i > 0 ? el('button', { text: '← ' + TABS[i - 1].label, onclick: () => selectTab(i - 1, true, true) }) : el('span'),
-            i < TABS.length - 1 ? el('button', { class: 'primary', text: TABS[i + 1].label + ' →', onclick: () => selectTab(i + 1, true, true) }) : el('span'),
+            i > 0 ? el('button', { text: '← ' + tabs[i - 1].label, onclick: () => selectTab(i - 1, true, true) }) : el('span'),
+            i < tabs.length - 1 ? el('button', { class: 'primary', text: tabs[i + 1].label + ' →', onclick: () => selectTab(i + 1, true, true) }) : el('span'),
           ),
         )
         wrap.append(panel)
@@ -1515,17 +1525,16 @@ footer.end { text-align: center; color: var(--muted); font-size: .85rem; margin-
     wrap.append(
       el('footer', {
         class: 'end',
-        text: SERVED ? "Les réponses sont enregistrées automatiquement. Prévenez l'agent quand vous avez terminé." : 'Pensez à télécharger le fichier avec vos réponses pour le renvoyer.',
+        text: SERVED ? 'Les réponses sont enregistrées automatiquement. Prévenez l’agent quand vous avez terminé.' : 'Pensez à télécharger le fichier avec vos réponses pour le renvoyer.',
       }),
     )
-    app.innerHTML = ''
     app.append(header, wrap)
-    if (TABS.length) {
+    if (tabs.length) {
       let saved = 0
       try {
         saved = Number(sessionStorage.getItem(LS_KEY + ':tab')) || 0
       } catch {}
-      selectTab(saved < TABS.length ? saved : 0)
+      selectTab(saved < tabs.length ? saved : 0)
     }
     applyTheme()
     applyVisibility()
@@ -1563,6 +1572,9 @@ footer.end { text-align: center; color: var(--muted); font-size: .85rem; margin-
   if (SERVED) {
     poll()
     pollTimer = setInterval(poll, 5000)
+    addEventListener('pagehide', () => {
+      for (const id of [...dirty]) flushNow(id, true)
+    })
   } else saveLocal()
 })()
 </script>

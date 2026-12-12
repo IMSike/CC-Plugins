@@ -1,6 +1,7 @@
 // Validation of answers and values, shared by the schema, the server and the update.
 
 const MAX_TEXT = 20000
+const TOO_LONG = `texte trop long (${MAX_TEXT} caractères au plus)`
 export const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v)
 
 export function scaleBounds(q) {
@@ -18,7 +19,8 @@ export function checkValue(q, v) {
     case 'bool':
       return typeof v === 'boolean' ? null : 'doit être true ou false'
     case 'text':
-      return typeof v === 'string' && v.length <= MAX_TEXT ? null : 'doit être un texte'
+      if (typeof v !== 'string') return 'doit être un texte'
+      return v.length <= MAX_TEXT ? null : TOO_LONG
     case 'number':
       if (typeof v !== 'number' || !Number.isFinite(v)) return 'doit être un nombre'
       if (q.min !== undefined && v < q.min) return `doit être ≥ ${q.min}`
@@ -53,7 +55,7 @@ export function checkValue(q, v) {
 function checkFiles(files) {
   if (!Array.isArray(files)) return 'files doit être une liste'
   for (const f of files) {
-    if (!isObj(f) || typeof f.name !== 'string' || typeof f.size !== 'number') return 'pièce jointe invalide'
+    if (!isObj(f) || typeof f.name !== 'string' || !Number.isFinite(f.size) || f.size < 0) return 'pièce jointe invalide'
     if (f.path !== undefined && typeof f.path !== 'string') return 'pièce jointe invalide'
     if (f.data !== undefined && typeof f.data !== 'string') return 'pièce jointe invalide'
   }
@@ -71,10 +73,12 @@ export function checkAnswer(q, a, isField = false) {
   }
   if (a.other !== undefined) {
     if (!q.other) return '« Autre » non autorisé pour cette question'
-    if (typeof a.other !== 'string' || a.other.length > MAX_TEXT) return 'other doit être un texte'
+    if (typeof a.other !== 'string') return 'other doit être un texte'
+    if (a.other.length > MAX_TEXT) return `other : ${TOO_LONG}`
   }
   if (a.detail !== undefined && typeof a.detail !== 'boolean') return 'detail doit être true ou false'
-  if (a.comment !== undefined && (typeof a.comment !== 'string' || a.comment.length > MAX_TEXT)) return 'comment doit être un texte'
+  if (a.comment !== undefined && typeof a.comment !== 'string') return 'comment doit être un texte'
+  if (a.comment?.length > MAX_TEXT) return `comment : ${TOO_LONG}`
   if (a.files !== undefined) {
     const err = checkFiles(a.files)
     if (err) return err

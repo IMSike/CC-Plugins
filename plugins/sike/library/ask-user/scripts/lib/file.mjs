@@ -4,13 +4,15 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 
-export const QUESTIONS_DIR = '.questions'
+const QUESTIONS_DIR = '.questions'
+// One attachment's largest size, sent to the server or embedded in a file that comes back.
+export const MAX_FILE = 25 * 1024 * 1024
 const TEMPLATE = fileURLToPath(new URL('../../assets/template.html', import.meta.url))
 const PLACEHOLDER = '<script type="application/json" id="ask-user-data">{}</script>'
 const DATA_RE = /(<script type="application\/json" id="ask-user-data">)([\s\S]*?)(<\/script>)/
 
 // “<” written as its \u escape: the JSON can never close the <script> tag.
-export const encodeData = data => JSON.stringify(data).replace(/</g, '\\u003c')
+const encodeData = data => JSON.stringify(data).replace(/</g, '\\u003c')
 
 export function slugify(title) {
   const s = title
@@ -28,9 +30,9 @@ export function questionsDir(cwd = process.cwd()) {
   return path.join(cwd, QUESTIONS_DIR)
 }
 
-// <id> → .questions/<id>.html; a path (ending in .html, or existing) is taken as it is.
+// <id> → .questions/<id>.html; a path (it ends in .html or names a folder) is taken as it is.
 export function resolveQuiz(ref, cwd = process.cwd()) {
-  if (ref.endsWith('.html') || fs.existsSync(ref)) return path.resolve(cwd, ref)
+  if (ref.endsWith('.html') || /[\\/]/.test(ref)) return path.resolve(cwd, ref)
   return path.join(questionsDir(cwd), `${ref}.html`)
 }
 
@@ -44,7 +46,6 @@ export function createQuiz(spec, cwd = process.cwd()) {
   let id = base
   for (let n = 2; fs.existsSync(path.join(dir, `${id}.html`)); n++) id = `${base}-${n}`
   const data = {
-    version: 1,
     id,
     uid: randomUUID(),
     title: spec.title,
@@ -53,11 +54,10 @@ export function createQuiz(spec, cwd = process.cwd()) {
     answers: {},
     changed: {},
     specRev: 1,
-    updatedAt: null,
   }
   const file = path.join(dir, `${id}.html`)
   writeAtomic(file, buildHtml(data))
-  return { id, file, data }
+  return { id, file }
 }
 
 export function buildHtml(data) {
@@ -68,8 +68,12 @@ export function buildHtml(data) {
 
 export function parseHtml(html) {
   const m = html.match(DATA_RE)
-  if (!m) throw new Error('fichier questionnaire invalide : bloc ask-user-data introuvable')
-  return JSON.parse(m[2])
+  if (!m) throw new Error('bloc ask-user-data introuvable')
+  try {
+    return JSON.parse(m[2])
+  } catch (e) {
+    throw new Error(`bloc ask-user-data illisible (${e.message})`)
+  }
 }
 
 export function replaceData(html, data) {
@@ -77,7 +81,11 @@ export function replaceData(html, data) {
 }
 
 export function readQuiz(file) {
-  return parseHtml(fs.readFileSync(file, 'utf8'))
+  try {
+    return parseHtml(fs.readFileSync(file, 'utf8'))
+  } catch (e) {
+    throw new Error(`fichier questionnaire invalide (${path.basename(file)}) : ${e.message}`)
+  }
 }
 
 // Atomic write: a temporary file, then a rename (retried while Windows holds the file).
@@ -125,7 +133,7 @@ export async function liveRun(file) {
   if (!run) return null
   try {
     const s = await (await fetch(new URL('/status', run.url), { signal: AbortSignal.timeout(1500) })).json()
-    return s.pid === run.pid ? run : null // un autre serveur a pu reprendre le port
+    return s.pid === run.pid ? run : null // another server may have taken the port
   } catch {
     return null
   }
@@ -160,25 +168,18 @@ export function freeName(dir, name) {
   return n
 }
 
-// Embedded attachments (data URLs, a file filled in without a server): written to disk next to the questionnaire.
-export function materializeFiles(data, file) {
-  let count = 0
-  for (const [qid, a] of Object.entries(data.answers || {})) {
-    for (const f of a.files || []) {
-      if (!f.data) continue
-      const m = /^data:[^,]*;base64,(.*)$/s.exec(f.data)
-      if (!m) continue
-      const dir = path.join(filesDir(file), safeName(qid))
-      fs.mkdirSync(dir, { recursive: true })
-      const name = freeName(dir, safeName(f.name))
-      const buf = Buffer.from(m[1], 'base64')
-      fs.writeFileSync(path.join(dir, name), buf)
-      f.name = name
-      f.size = buf.length // the real size, not the one the file claims
-      f.path = path.relative(path.dirname(file), path.join(dir, name)).split(path.sep).join('/')
-      delete f.data
-      count++
-    }
-  }
-  return count
+// Writes an attachment under a free, safe name. Returns its entry: the name taken, the real size, the path from the questionnaire's folder.
+export function storeAttachment(file, qid, name, buf) {
+  const dir = path.join(filesDir(file), safeName(qid))
+  fs.mkdirSync(dir, { recursive: true })
+  const taken = freeName(dir, safeName(name))
+  fs.writeFileSync(path.join(dir, taken), buf)
+  return { name: taken, size: buf.length, path: path.relative(path.dirname(file), path.join(dir, taken)).split(path.sep).join('/') }
+}
+
+// The absolute path of an attachment's entry, or null when it leaves the questionnaire's own folder.
+export function ownPath(file, entry) {
+  if (typeof entry.path !== 'string' || /[\u0000-\u001f]/.test(entry.path)) return null
+  const abs = path.resolve(path.dirname(file), entry.path)
+  return abs.startsWith(filesDir(file) + path.sep) ? abs : null
 }

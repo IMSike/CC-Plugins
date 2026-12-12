@@ -4,16 +4,17 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
-import { buildHtml, filesDir, freeName, logFile, parseHtml, replaceData, runFile, safeName, writeAtomic } from './file.mjs'
+import { MAX_FILE, buildHtml, logFile, ownPath, readQuiz, replaceData, runFile, storeAttachment, writeAtomic } from './file.mjs'
 import { soundQuiz } from './intake.mjs'
 import { checkAnswer, isMarker } from './answers.mjs'
 import { validateSpec } from './schema.mjs'
 import { applyUpdate, formatReport } from './update.mjs'
 
-const MAX_BODY = 256 * 1024
-const MAX_FILE = 25 * 1024 * 1024
+// A JSON request's largest size: an answer, or the whole questions on update.
+const MAX_JSON = 16 * 1024 * 1024
 // The cap on all of a questionnaire's attachments together (the tests lower it).
 const MAX_TOTAL = Number(process.env.ASK_USER_MAX_TOTAL) || 1024 ** 3
+// The server stops by itself after this long without a request (the tests shorten it).
 const IDLE_MS = Number(process.env.ASK_USER_IDLE_MS) || 24 * 60 * 60 * 1000
 const KEEP_ALIVE_MS = 65_000
 // The network listener's fixed port (0: any free port).
@@ -26,7 +27,7 @@ function sameToken(given, token) {
   return a.length === b.length && timingSafeEqual(a, b)
 }
 
-export function lanAddresses() {
+function lanAddresses() {
   const out = []
   for (const [name, list] of Object.entries(os.networkInterfaces())) {
     for (const a of list || []) if (a.family === 'IPv4' && !a.internal) out.push({ iface: name, address: a.address })
@@ -36,22 +37,22 @@ export function lanAddresses() {
 
 export async function startServer(file) {
   // A log next to the .run file: start, reason of the stop, crash if any.
-  const journal = logFile(file)
+  const logPath = logFile(file)
   const log = msg => {
     try {
-      fs.mkdirSync(path.dirname(journal), { recursive: true })
-      fs.appendFileSync(journal, `${new Date().toISOString()} [${process.pid}] ${msg}\n`)
+      fs.mkdirSync(path.dirname(logPath), { recursive: true })
+      fs.appendFileSync(logPath, `${new Date().toISOString()} [${process.pid}] ${msg}\n`)
     } catch {}
   }
   process.on('uncaughtException', e => stop(`plantage : ${e?.stack || e}`, 1))
   process.on('unhandledRejection', e => log(`promesse rejetée : ${e?.stack || e}`))
-  // The file is rebuilt from the current template: an old questionnaire gets the page's improvements.
-  let data = parseHtml(fs.readFileSync(file, 'utf8'))
+  let data = readQuiz(file)
   // The page only ever gets sound data (see intake.mjs).
   for (const message of soundQuiz(data, file).dropped) log(message)
   let byId
   const index = () => (byId = new Map(data.questions.filter(q => !isMarker(q)).map(q => [q.id, q])))
   index()
+  // The file is rebuilt from the current template: an old questionnaire gets the page's improvements.
   let html = buildHtml(data)
   writeAtomic(file, html)
   let rev = 1
@@ -61,7 +62,6 @@ export async function startServer(file) {
   let localPort = 0
 
   const save = () => {
-    data.updatedAt = new Date().toISOString()
     html = replaceData(html, data)
     writeAtomic(file, html)
     rev++
@@ -91,7 +91,7 @@ export async function startServer(file) {
 
   const readJson = async req => {
     try {
-      return JSON.parse((await readBody(req, MAX_BODY)).toString('utf8'))
+      return JSON.parse((await readBody(req, MAX_JSON)).toString('utf8'))
     } catch (e) {
       throw Object.assign(new Error(e.status ? 'requête trop grosse' : 'JSON invalide'), { status: e.status || 400 })
     }
@@ -103,16 +103,20 @@ export async function startServer(file) {
 
   const fileOf = (qid, name) => {
     const entry = data.answers[qid]?.files?.find(f => f.name === name)
-    if (!entry || !entry.path) return null
-    const abs = path.resolve(path.dirname(file), entry.path)
-    return abs.startsWith(filesDir(file) + path.sep) ? { entry, abs } : null
+    const abs = entry && ownPath(file, entry)
+    return abs ? { entry, abs } : null
   }
 
   async function handle(req, res, channel) {
     lastRequest = Date.now()
     const isLocal = channel === 'local'
     const remote = channel === 'lan' ? lan : null
-    const url = new URL(req.url, 'http://x')
+    let url
+    try {
+      url = new URL(req.url, 'http://x')
+    } catch {
+      return send(res, 400, { error: 'adresse invalide' })
+    }
     if (isLocal) {
       // Against DNS rebinding: only a local Host is accepted.
       const host = (req.headers.host || '').toLowerCase()
@@ -132,7 +136,7 @@ export async function startServer(file) {
       if (req.method === 'GET' && p === '/state') {
         lastPage = Date.now()
         const known = Number(url.searchParams.get('rev'))
-        const base = { rev, specRev: data.specRev || 1, local: isLocal }
+        const base = { rev, specRev: data.specRev || 1 }
         if (isLocal) base.share = shareInfo()
         if (known === rev) return send(res, 200, base)
         return send(res, 200, { ...base, answers: data.answers })
@@ -171,11 +175,7 @@ export async function startServer(file) {
           if (totalFiles() + buf.length > MAX_TOTAL) {
             return send(res, 413, { error: `limite atteinte : ${MAX_TOTAL / 1024 ** 3} Go de pièces jointes au total pour ce questionnaire` })
           }
-          const dir = path.join(filesDir(file), safeName(q.id))
-          fs.mkdirSync(dir, { recursive: true })
-          const name = freeName(dir, safeName(url.searchParams.get('name')))
-          fs.writeFileSync(path.join(dir, name), buf)
-          added = { name, size: buf.length, path: path.relative(path.dirname(file), path.join(dir, name)).split(path.sep).join('/') }
+          added = storeAttachment(file, q.id, url.searchParams.get('name'), buf)
         } else {
           found = fileOf(q.id, url.searchParams.get('name'))
           if (!found) return send(res, 404, { error: 'pièce jointe introuvable' })
@@ -205,7 +205,7 @@ export async function startServer(file) {
         })
       }
 
-      if (isLocal && req.method === 'GET' && p === '/status') return send(res, 200, { pid: process.pid, lastPage, rev, specRev: data.specRev || 1 })
+      if (isLocal && req.method === 'GET' && p === '/status') return send(res, 200, { pid: process.pid, lastPage })
 
       if (isLocal && req.method === 'PUT' && p === '/spec') {
         const spec = await readJson(req)
@@ -214,9 +214,7 @@ export async function startServer(file) {
         const r = applyUpdate(data, spec)
         data = r.data
         index()
-        html = replaceData(html, data)
-        writeAtomic(file, html)
-        rev++
+        save()
         return send(res, 200, { report: formatReport(r.report) })
       }
 
@@ -280,7 +278,7 @@ export async function startServer(file) {
   const run = runFile(file)
   fs.mkdirSync(path.dirname(run), { recursive: true })
   log(`démarré sur le port ${localPort}`)
-  fs.writeFileSync(run, JSON.stringify({ pid: process.pid, port: localPort, url: `http://127.0.0.1:${localPort}/`, startedAt: new Date().toISOString() }))
+  fs.writeFileSync(run, JSON.stringify({ pid: process.pid, url: `http://127.0.0.1:${localPort}/` }))
 
   function stop(reason, code = 0) {
     log(code ? reason : `arrêt : ${reason}`)
@@ -295,6 +293,5 @@ export async function startServer(file) {
   process.on('SIGHUP', () => stop('SIGHUP (console fermée)'))
   process.on('SIGBREAK', () => stop('SIGBREAK'))
   // Unref'd: the HTTP server is enough to keep the process alive.
-  setInterval(() => Date.now() - lastRequest > IDLE_MS && stop('inactivité'), Math.min(IDLE_MS, 60_000)).unref?.()
-  return { port: localPort }
+  setInterval(() => Date.now() - lastRequest > IDLE_MS && stop('inactivité'), Math.min(IDLE_MS, 60_000)).unref()
 }

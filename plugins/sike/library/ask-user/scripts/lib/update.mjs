@@ -46,7 +46,6 @@ export function applyUpdate(data, spec) {
     answers,
     changed,
     specRev: (data.specRev || 1) + 1,
-    updatedAt: new Date().toISOString(),
   }
   return { data: next, report }
 }
