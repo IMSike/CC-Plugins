@@ -1,0 +1,1570 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Questionnaire</title>
+<style>
+:root {
+  --bg: #f6f3ea; --card: #ffffff; --text: #1f1d17; --muted: #6b6656; --border: #e7e1d1; --field: #ffffff; --card-border: #d6cdb5; --side: #f3eddc; --extra: #fbf9f3;
+  --accent: #f2b705; --accent-ink: #1f1a05; --accent-strong: #8f6400; --accent-soft: rgba(242, 183, 5, .12);
+  --ok: #2f8a57; --warn: #a86400; --err: #b8322a; --rec: #6b45c9; --rec-soft: #f1ebfc; --code: #f3efe4;
+  --shadow: 0 1px 2px rgba(60, 50, 20, .07);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12110d; --card: #1e1c16; --text: #ece7d8; --muted: #a59e89; --border: #3a3529; --field: #18170f; --card-border: #5a5341; --side: #0f0e0a; --extra: #1a1914;
+    --accent: #f5c518; --accent-ink: #1a1606; --accent-strong: #f5c518; --accent-soft: rgba(245, 197, 24, .10);
+    --ok: #5cc88a; --warn: #e0a44a; --err: #ff7b72; --rec: #b69cff; --rec-soft: #2a2340; --code: #2a271e; --shadow: none;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12110d; --card: #1e1c16; --text: #ece7d8; --muted: #a59e89; --border: #3a3529; --field: #18170f; --card-border: #5a5341; --side: #0f0e0a; --extra: #1a1914;
+  --accent: #f5c518; --accent-ink: #1a1606; --accent-strong: #f5c518; --accent-soft: rgba(245, 197, 24, .10);
+  --ok: #5cc88a; --warn: #e0a44a; --err: #ff7b72; --rec: #b69cff; --rec-soft: #2a2340; --code: #2a271e; --shadow: none;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+:root { --maxw: 1440px; }
+.wrap { max-width: var(--maxw); margin: 0 auto; padding: 0 24px 64px; }
+header.top { position: sticky; top: 0; z-index: 5; background: var(--bg); border-top: 4px solid var(--accent); border-bottom: 1px solid var(--border); margin-bottom: 18px; }
+header.top .inner { max-width: var(--maxw); margin: 0 auto; padding: 10px 24px; position: relative; }
+.titlerow { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+h1 { font-size: 1.35rem; margin: 4px 0 0; line-height: 1.3; min-width: 0; overflow-wrap: anywhere; }
+.status { font-size: .82rem; color: var(--muted); white-space: nowrap; margin-right: 4px; }
+.status::before { content: "●"; margin-right: 6px; color: var(--ok); }
+.status.saving::before { color: var(--warn); } .status.offline::before, .status.error::before { color: var(--err); }
+.right { display: flex; align-items: center; gap: 6px; }
+.progress { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: .82rem; color: var(--muted); }
+.bar { flex: 1; height: 8px; border-radius: 4px; background: var(--border); overflow: hidden; }
+.bar > i { display: block; height: 100%; background: var(--accent); width: 0; transition: width .4s cubic-bezier(.2, .7, .2, 1); }
+/* Smooth state transitions (hover, selection, answer, theme). */
+body, .card, .qside { transition: background-color .25s, border-color .3s; }
+button, .opt, .seg label, .tabs button, input, textarea { transition: background-color .15s, border-color .15s, color .15s, box-shadow .15s; }
+.card.treated { transition: border-color .4s; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+.tabs { display: flex; gap: 2px; margin: 8px 0 -11px; overflow-x: auto; scrollbar-width: thin; }
+.tabs button { border: none; border-bottom: 3px solid transparent; border-radius: 0; background: none; color: var(--muted); padding: 6px 14px 7px; white-space: nowrap; }
+.tabs button:hover { color: var(--text); border-bottom-color: var(--border); }
+.tabs button[aria-selected="true"] { color: var(--text); font-weight: 600; border-bottom-color: var(--accent); }
+.tabs small { margin-left: 6px; font-weight: 400; color: var(--muted); }
+.tabs small.done { color: var(--accent-strong); }
+.tabs .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-left: 6px; vertical-align: 2px; }
+.tabnav { display: flex; justify-content: space-between; gap: 10px; margin-top: 8px; }
+button { font: inherit; cursor: pointer; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--text); padding: 6px 12px; }
+button:hover { border-color: var(--accent-strong); }
+button.primary { border-color: var(--accent); color: var(--accent-strong); font-weight: 600; }
+button.primary.on { background: var(--accent-soft); }
+button.link { border: none; background: none; color: var(--muted); padding: 2px 4px; font-size: .82rem; text-decoration: underline; }
+button.rec { border-color: var(--rec); color: var(--rec); background: transparent; padding: 2px 10px; font-size: .82rem; }
+button.icon { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; color: var(--muted); background: transparent; }
+button.icon svg { width: 18px; height: 18px; }
+button.icon[aria-pressed="true"], button.icon.has { color: var(--accent-strong); background: var(--accent-soft); border-color: var(--accent); }
+button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visible, label:has(> input:focus-visible) { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
+.banner { border: 1px solid var(--border); border-left: 4px solid var(--warn); background: var(--card); padding: 10px 14px; border-radius: 8px; margin-bottom: 14px; font-size: .9rem; }
+.banner.info { border-left-color: var(--accent); }
+.share { position: absolute; right: 24px; top: calc(100% - 4px); width: min(580px, calc(100vw - 32px)); z-index: 10; border: 1px solid var(--border); border-top: 3px solid var(--accent); background: var(--card); border-radius: 10px; padding: 12px 14px; box-shadow: 0 10px 30px rgba(0, 0, 0, .18); }
+.share .sclose { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; border: none; }
+.share .url { display: flex; gap: 8px; align-items: center; margin: 6px 0; flex-wrap: wrap; }
+.share .url input { flex: 1; min-width: 0; font-family: ui-monospace, Consolas, monospace; font-size: .85rem; }
+.share .iface { font-size: .82rem; color: var(--muted); min-width: 110px; }
+.share small { color: var(--muted); display: block; margin-top: 6px; }
+.sblock { border-top: 1px solid var(--border); margin-top: 10px; padding-top: 10px; }
+.shead { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.sinfo { color: var(--muted); font-size: .86rem; margin-top: 2px; }
+.intro { margin-bottom: 18px; }
+h2.section { font-size: 1.05rem; margin: 28px 0 10px; padding-bottom: 4px; border-bottom: 3px solid var(--accent); display: inline-block; }
+.share > .sinfo:nth-child(2) { margin-right: 30px; }
+.card { background: var(--card); border: 1px solid var(--card-border); border-left-width: 4px; border-radius: 12px; margin-bottom: 18px; box-shadow: var(--shadow); position: relative; overflow: hidden;
+  display: grid; grid-template-columns: 40px minmax(0, 1fr); }
+.card.treated { border-left-color: var(--accent); }
+.qside { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 0; background: var(--side); border-right: 1px solid var(--border); }
+.qside button.icon { width: 32px; height: 32px; border: none; background: none; color: var(--muted); opacity: .55; transition: color .15s, opacity .15s, transform .12s; }
+.qside button.icon svg { width: 21px; height: 21px; }
+.qside button.icon:hover, .qside button.icon:focus-visible { opacity: 1; color: var(--text); }
+.qside button.icon:active { transform: scale(.88); }
+.qside button.icon[aria-pressed="true"], .qside button.icon.has { opacity: 1; color: var(--accent-strong); background: none; border: none; }
+.qside button[data-role=fold] svg { transition: transform .25s cubic-bezier(.2, .7, .2, 1); }
+.card.folded .qside button[data-role=fold] svg { transform: rotate(180deg); }
+.qside button.icon.off { visibility: hidden; }
+.qside button[data-role=fold] { margin-bottom: 4px; }
+.qbody { min-width: 0; padding: 14px 20px 16px; }
+.xwrap { margin: 14px -20px -16px; }
+.xwrap:not(:has(> :not([hidden]))) { display: none; }
+.extra { padding: 8px 20px 12px; background: var(--extra); border-top: 1px dashed var(--border); font-size: .9rem; }
+.extra > label, .extra > .xlabel { display: block; font-size: .78rem; font-weight: 600; color: var(--muted); margin-bottom: 4px; letter-spacing: .02em; }
+.extra textarea { min-height: 56px; font-size: .9rem; background: var(--field); }
+.csum { display: none; align-items: center; gap: 10px; margin-top: 4px; color: var(--muted); font-size: .9rem; min-width: 0; }
+.csum .ctext { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.csum .cicons { display: inline-flex; gap: 8px; flex-shrink: 0; }
+.csum .cicons span { display: inline-flex; align-items: center; gap: 2px; font-size: .8rem; font-weight: 600; }
+.csum svg { width: 16px; height: 16px; }
+.csum .i-files { color: var(--accent-strong); } .csum .i-comment { color: var(--rec); } .csum .i-detail { color: var(--warn); }
+.card.folded .qbody > :not(.qhead):not(.csum) { display: none; }
+.card.folded .csum { display: flex; }
+.card.folded .qbody { padding-top: 10px; padding-bottom: 10px; }
+.card.folded .qside { padding: 6px 0; }
+.card.folded .qside button:not([data-role=fold]) { display: none; }
+.card.folded .qside button[data-role=fold] { margin-bottom: 0; }
+.card.dropping { outline: 2px dashed var(--accent-strong); outline-offset: -6px; background: var(--accent-soft); }
+.qhead { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
+.qlabel { font-weight: 650; font-size: 1.07rem; line-height: 1.4; }
+.qnum { color: var(--accent-strong); font-weight: 700; margin-right: 6px; }
+.tag { display: inline-block; font-size: .72rem; font-weight: 600; padding: 0 8px; border-radius: 999px; margin-left: 8px; vertical-align: 2px; border: 1px solid var(--accent); color: var(--accent-strong); }
+.tag.mod { border-style: dashed; }
+.help { color: var(--muted); font-size: .92rem; margin-top: 4px; }
+.help p, .intro p { margin: 6px 0; }
+.help ul, .help ol, .intro ul, .intro ol { margin: 6px 0; padding-left: 22px; }
+code { background: var(--code); padding: 1px 5px; border-radius: 4px; font-size: .88em; font-family: ui-monospace, Consolas, monospace; }
+pre { background: var(--code); padding: 10px 12px; border-radius: 8px; overflow-x: auto; font-size: .85rem; }
+pre code { background: none; padding: 0; }
+a { color: var(--accent-strong); }
+.recbox { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; font-size: .86rem; }
+.recbox .badge { background: var(--rec-soft); color: var(--rec); padding: 2px 10px; border-radius: 999px; }
+.control { margin-top: 12px; }
+.opts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.opts.one { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 700px) { .opts { grid-template-columns: minmax(0, 1fr); } }
+.opts .opt:has(input[type=text]) { grid-column: 1 / -1; }
+.opt { display: flex; gap: 10px; align-items: center; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; background: var(--field); }
+.opt:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.opt input[type=radio], .opt input[type=checkbox] { accent-color: var(--accent-strong); }
+.opt input[type=text] { flex: 1; min-width: 0; }
+.opt.described { align-items: flex-start; }
+.opt.described input { margin-top: 4px; }
+.otext { display: flex; flex-direction: column; min-width: 0; }
+.odesc { color: var(--muted); font-size: .85rem; line-height: 1.4; margin-top: 2px; }
+.odesc p { margin: 0; }
+.foldall { border: none; background: none; color: var(--muted); padding: 2px 4px; font-size: .82rem; white-space: nowrap; }
+.foldall:hover { color: var(--text); text-decoration: underline; }
+.seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.seg label { position: relative; padding: 7px 16px; cursor: pointer; border-right: 1px solid var(--border); background: var(--field); min-width: 44px; text-align: center; }
+.seg label:last-child { border-right: none; }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg label:has(input:checked) { background: var(--accent-soft); color: var(--accent-strong); font-weight: 700; box-shadow: inset 0 -3px 0 var(--accent); }
+.scale { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.scale .end { font-size: .82rem; color: var(--muted); }
+input[type=text], input[type=number], input[type=date], textarea { font: inherit; color: var(--text); background: var(--field); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; }
+input[type=text]:not(.opt input), textarea { width: 100%; }
+textarea { min-height: 84px; resize: vertical; }
+input.invalid { border-color: var(--err); }
+.unit { margin-left: 8px; color: var(--muted); }
+.rank { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; max-width: 640px; }
+.rank li { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--field); }
+.rank .pos { font-weight: 700; color: var(--accent-strong); width: 1.5em; }
+.rank .txt { flex: 1; }
+.rank button { padding: 2px 9px; }
+.rank.unset li { opacity: .75; }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px 24px; margin-top: 12px; padding-left: 12px; border-left: 3px solid var(--accent-soft); }
+.field { min-width: 0; }
+.flabel { font-weight: 500; font-size: .94rem; margin-bottom: 4px; }
+.fields .control { margin-top: 4px; }
+.dropzone { display: block; width: 100%; padding: 18px; border: 2px dashed var(--border); border-radius: 10px; text-align: center; color: var(--muted); background: var(--field); }
+.dropzone:hover { border-color: var(--accent-strong); color: var(--text); }
+.files { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border: 1px solid var(--border); border-radius: 999px; font-size: .85rem; background: var(--field); }
+.chip small { color: var(--muted); }
+.chip a { color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
+.chip a:hover { text-decoration: underline; }
+.chip button { border: none; background: none; padding: 0 6px; color: var(--muted); font-size: 1rem; line-height: 1; }
+.pill { display: inline-block; background: var(--accent-soft); color: var(--accent-strong); padding: 0 8px; border-radius: 999px; font-size: .72rem; font-weight: 600; margin-left: 8px; vertical-align: 2px; }
+.err { color: var(--err); font-size: .85rem; margin-top: 6px; }
+footer.end { text-align: center; color: var(--muted); font-size: .85rem; margin-top: 28px; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script type="application/json" id="ask-user-data">{}</script>
+<script>
+;(() => {
+  'use strict'
+  const DATA = JSON.parse(document.getElementById('ask-user-data').textContent)
+  const SERVED = location.protocol === 'http:' || location.protocol === 'https:'
+  const TOKEN = new URLSearchParams(location.search).get('t')
+  const LOCAL = SERVED && !TOKEN
+  const TQ = TOKEN ? 't=' + encodeURIComponent(TOKEN) : ''
+  const LS_KEY = 'ask-user:' + DATA.uid
+  const SPEC_REV = DATA.specRev || 1
+  const CHANGED = DATA.changed || {}
+  const QS = DATA.questions.filter(q => q.type !== 'section' && q.type !== 'tab')
+  // Tabs are optional: a { type: 'tab' } item opens a tab that runs to the next one.
+  const TABS = []
+  if (DATA.questions.some(q => q.type === 'tab')) {
+    for (const q of DATA.questions) {
+      if (q.type === 'tab') TABS.push({ label: q.label, help: q.help, items: [], qs: [] })
+      else {
+        if (!TABS.length) TABS.push({ label: 'Général', items: [], qs: [] })
+        const t = TABS[TABS.length - 1]
+        t.items.push(q)
+        if (q.type !== 'section') t.qs.push(q)
+      }
+    }
+  }
+  const BY_ID = new Map(QS.map(q => [q.id, q]))
+  const MAX_UPLOAD = 25 * 1024 * 1024,
+    MAX_EMBED = 5 * 1024 * 1024
+  const app = document.getElementById('app')
+
+  let answers = JSON.parse(JSON.stringify(DATA.answers || {}))
+  let rev = -1,
+    offline = 0,
+    share = { active: false }
+  const dirty = new Set(),
+    timers = {},
+    seq = {},
+    errors = {}
+
+  // ---------- browser storage (may be unavailable) ----------
+  const store = {
+    get(k) {
+      try {
+        return localStorage.getItem(k)
+      } catch {
+        return null
+      }
+    },
+    set(k, v) {
+      try {
+        localStorage.setItem(k, v)
+        return true
+      } catch {
+        return false
+      }
+    },
+  }
+
+  // ---------- icons ----------
+  const SVG = {
+    detail: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.4A8 8 0 1 1 21 12z"/><path d="M10.2 9.6a2 2 0 1 1 2.6 1.9c-.5.2-.8.6-.8 1.1v.6"/><circle cx="12" cy="15.8" r=".6" fill="currentColor"/>',
+    comment: '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12.5h5"/>',
+    attach: '<path d="M20.5 11.5 12 20a5.5 5.5 0 0 1-7.8-7.8l8.9-8.9a3.7 3.7 0 0 1 5.2 5.2l-8.9 8.9a1.8 1.8 0 0 1-2.6-2.6L15 6.6"/>',
+    auto: '<circle cx="12" cy="12" r="8"/><path d="M12 4v16a8 8 0 0 0 0-16z" fill="currentColor"/>',
+    light: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+    dark: '<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>',
+    download: '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>',
+    share: '<circle cx="18" cy="5.5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="18.5" r="2.5"/><path d="M8.2 10.8 15.8 6.7M8.2 13.2l7.6 4.1"/>',
+    clear: '<path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5"/><path d="M10.3 11v5M13.7 11v5"/>',
+    close: '<path d="M6 6l12 12M18 6 6 18"/>',
+    fold: '<path d="M6 15l6-6 6 6"/>',
+    power: '<path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/>',
+  }
+  function icon(name) {
+    const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+    s.setAttribute('viewBox', '0 0 24 24')
+    s.setAttribute('fill', 'none')
+    s.setAttribute('stroke', 'currentColor')
+    s.setAttribute('stroke-width', '1.8')
+    s.setAttribute('stroke-linecap', 'round')
+    s.setAttribute('stroke-linejoin', 'round')
+    s.setAttribute('aria-hidden', 'true')
+    s.innerHTML = SVG[name]
+    return s
+  }
+
+  // ---------- animations (off when the system asks for reduced motion) ----------
+  const MOTION = !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const EASE = 'cubic-bezier(.2, .7, .2, 1)'
+  function anim(node, frames, ms) {
+    if (!MOTION || !node || !node.animate) return null
+    return node.animate(frames, { duration: ms || 220, easing: EASE })
+  }
+  const appear = (node, dy) =>
+    anim(node, [
+      { opacity: 0, transform: 'translateY(' + (dy ?? 6) + 'px)' },
+      { opacity: 1, transform: 'none' },
+    ])
+  // Applies change(), then animates node's height from before to after.
+  function animHeight(node, change, ms) {
+    const h0 = node.offsetHeight
+    change()
+    const h1 = node.offsetHeight
+    if (h0 !== h1) anim(node, [{ height: h0 + 'px' }, { height: h1 + 'px' }], ms || 260)
+  }
+
+  // ---------- favicon: a question mark, a check once everything is treated ----------
+  let favState = null
+  function setFavicon(done) {
+    if (favState === done) return
+    favState = done
+    const glyph = done
+      ? '<path d="M9 16.5l4.5 4.5L23 11.5" fill="none" stroke="#1f1a05" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>'
+      : '<path d="M11.8 12.2a4.2 4.2 0 1 1 5.9 3.9c-1.1.5-1.7 1.3-1.7 2.5v.8" fill="none" stroke="#1f1a05" stroke-width="3.4" stroke-linecap="round"/><circle cx="16" cy="24" r="2.1" fill="#1f1a05"/>'
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#f2b705"/>' + glyph + '</svg>'
+    let link = document.getElementById('favicon')
+    if (!link) {
+      link = el('link', { id: 'favicon', rel: 'icon', type: 'image/svg+xml' })
+      document.head.append(link)
+    }
+    link.href = 'data:image/svg+xml,' + encodeURIComponent(svg)
+  }
+
+  // ---------- helpers ----------
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+  function inline(s) {
+    const codes = []
+    s = s.replace(/`([^`]+)`/g, (_, c) => {
+      codes.push(c)
+      return '\u0000' + (codes.length - 1) + '\u0000'
+    })
+    s = s
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/(^|[^*\w])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>')
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+    return s.replace(/\u0000(\d+)\u0000/g, (_, i) => '<code>' + codes[i] + '</code>')
+  }
+  // Minimal Markdown; everything is escaped before it is transformed.
+  function md(src) {
+    const L = String(src || '')
+      .replace(/\r\n/g, '\n')
+      .split('\n')
+    const isList = l => /^\s*([-*]|\d+\.)\s+/.test(l)
+    const isHead = l => /^#{1,3}\s/.test(l)
+    let out = '',
+      i = 0
+    while (i < L.length) {
+      const l = L[i]
+      if (/^```/.test(l)) {
+        const buf = []
+        i++
+        while (i < L.length && !/^```/.test(L[i])) buf.push(L[i++])
+        i++
+        out += '<pre><code>' + esc(buf.join('\n')) + '</code></pre>'
+        continue
+      }
+      if (!l.trim()) {
+        i++
+        continue
+      }
+      if (isHead(l)) {
+        out += '<p><strong>' + inline(esc(l.replace(/^#+\s+/, ''))) + '</strong></p>'
+        i++
+        continue
+      }
+      if (isList(l)) {
+        const tag = /^\s*\d+\./.test(l) ? 'ol' : 'ul',
+          items = []
+        while (i < L.length && isList(L[i])) items.push(L[i++].replace(/^\s*([-*]|\d+\.)\s+/, ''))
+        out += '<' + tag + '>' + items.map(x => '<li>' + inline(esc(x)) + '</li>').join('') + '</' + tag + '>'
+        continue
+      }
+      const buf = []
+      while (i < L.length && L[i].trim() && !/^```/.test(L[i]) && !isHead(L[i]) && !isList(L[i])) buf.push(L[i++])
+      out += '<p>' + inline(esc(buf.join('\n'))).replace(/\n/g, '<br>') + '</p>'
+    }
+    return out
+  }
+  function el(tag, props, ...kids) {
+    const e = document.createElement(tag)
+    for (const [k, v] of Object.entries(props || {})) {
+      if (v === undefined || v === null || v === false) continue
+      if (k === 'class') e.className = v
+      else if (k === 'text') e.textContent = v
+      else if (k === 'html')
+        e.innerHTML = v // only ever HTML made by md()
+      else if (k.startsWith('on')) e.addEventListener(k.slice(2), v)
+      else if (k in e && typeof v !== 'string') e[k] = v
+      else e.setAttribute(k, v === true ? '' : v)
+    }
+    for (const kid of kids.flat()) if (kid !== null && kid !== undefined && kid !== false) e.append(kid)
+    return e
+  }
+  const clone = o => (o === undefined ? undefined : JSON.parse(JSON.stringify(o)))
+  function stripAt(a) {
+    if (!a || typeof a !== 'object') return a
+    const { at, ...rest } = a
+    return rest
+  }
+  const same = (a, b) => JSON.stringify(stripAt(a) ?? null) === JSON.stringify(stripAt(b) ?? null)
+  const empty = v => v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)
+  function hasValue(q, a) {
+    if (!a) return false
+    if (a.files && a.files.length) return true
+    if (q.type === 'form') return !!a.value && typeof a.value === 'object' && q.fields.some(f => hasValue(f, a.value[f.id]))
+    return !empty(a.value) || (typeof a.other === 'string' && a.other.trim() !== '')
+  }
+  const treated = q => hasValue(q, answers[q.id]) || answers[q.id]?.detail === true
+  function visible(q, depth) {
+    if (!q.showIf || depth > 20) return true
+    const src = BY_ID.get(q.showIf.id)
+    if (!src) return true
+    if (!visible(src, (depth || 0) + 1)) return false
+    const v = answers[src.id]?.value
+    return src.type === 'multi' ? Array.isArray(v) && v.includes(q.showIf.equals) : v === q.showIf.equals
+  }
+  function fmt(q, v) {
+    if (empty(v)) return ''
+    switch (q.type) {
+      case 'multi':
+        return v.join(', ')
+      case 'bool':
+        return v ? 'Oui' : 'Non'
+      case 'number':
+        return q.unit ? v + ' ' + q.unit : String(v)
+      case 'rank':
+        return v.join(' > ')
+      case 'form':
+        return q.fields
+          .filter(f => !empty(v[f.id]))
+          .map(f => f.label + ' : ' + fmt(f, v[f.id]))
+          .join(' · ')
+      default:
+        return String(v)
+    }
+  }
+  const normMulti = (q, v) => q.options.filter(o => v.includes(o))
+  const size = n => (n < 1024 ? n + ' o' : n < 1048576 ? Math.round(n / 1024) + ' Ko' : (n / 1048576).toFixed(1) + ' Mo')
+
+  // ---------- changing answers ----------
+  function cleanAnswer(a, isField) {
+    if (empty(a.value)) delete a.value
+    if (a.value && typeof a.value === 'object' && !Array.isArray(a.value)) {
+      for (const k of Object.keys(a.value)) if (!Object.keys(a.value[k] || {}).some(x => x !== 'at')) delete a.value[k]
+      if (!Object.keys(a.value).length) delete a.value
+    }
+    if (a.other === undefined || a.other === null) delete a.other
+    if (!isField) {
+      if (!a.detail) delete a.detail
+      if (!a.comment) delete a.comment
+      if (a.files && !a.files.length) delete a.files
+    }
+    delete a.at
+    return a
+  }
+  function setAnswer(id, mutate, debounce) {
+    const a = clone(answers[id]) || {}
+    mutate(a)
+    cleanAnswer(a)
+    if (Object.keys(a).length) {
+      a.at = new Date().toISOString()
+      answers[id] = a
+    } else delete answers[id]
+    delete errors[id]
+    changed(id, debounce)
+  }
+  function changed(id, debounce) {
+    seq[id] = (seq[id] || 0) + 1
+    refreshMeta(id)
+    applyVisibility()
+    updateProgress()
+    if (!SERVED) return saveLocal()
+    dirty.add(id)
+    clearTimeout(timers[id])
+    timers[id] = setTimeout(() => flush(id), debounce ? 600 : 0)
+  }
+
+  // ---------- persistence ----------
+  function saveLocal() {
+    if (store.set(LS_KEY, JSON.stringify({ answers }))) setStatus('saved', 'Enregistré dans ce navigateur')
+    else setStatus('error', 'Non enregistré dans ce navigateur : téléchargez le fichier pour ne rien perdre')
+  }
+  function loadLocal() {
+    let stored
+    try {
+      stored = JSON.parse(store.get(LS_KEY) || 'null')
+    } catch {
+      stored = null
+    }
+    if (!stored || !stored.answers) return
+    // Merged per question: the latest change wins.
+    for (const [id, a] of Object.entries(stored.answers)) {
+      if (!BY_ID.has(id)) continue
+      if (!answers[id] || (a.at || '') > (answers[id].at || '')) answers[id] = a
+    }
+  }
+  const withToken = path => path + (TQ ? (path.includes('?') ? '&' : '?') + TQ : '')
+  async function api(method, path, body, raw) {
+    const opts = { method, cache: 'no-store' }
+    if (raw) opts.body = raw
+    else if (body) {
+      opts.body = JSON.stringify(body)
+      opts.headers = { 'Content-Type': 'application/json' }
+    }
+    const res = await fetch(withToken(path), opts)
+    const json = await res.json().catch(() => ({}))
+    if (!res.ok) throw Object.assign(new Error(json.error || res.statusText), { status: res.status })
+    return json
+  }
+  async function flush(id) {
+    if (!dirty.has(id)) return
+    const sent = seq[id]
+    setStatus('saving', 'Enregistrement…')
+    try {
+      const a = answers[id]
+      await api('PATCH', '/answers', { id, answer: a ? stripAt(a) : null })
+      if (seq[id] === sent) dirty.delete(id)
+      offline = 0
+      hideBanner()
+      setStatus(dirty.size ? 'saving' : 'saved', dirty.size ? 'Enregistrement…' : 'Enregistré')
+    } catch (e) {
+      if (e.status) {
+        dirty.delete(id)
+        errors[id] = e.message
+        refreshMeta(id)
+        setStatus('error', 'Réponse refusée')
+      } else goneOffline()
+    }
+  }
+  let stopped = false,
+    pollTimer = null
+  async function stopServer() {
+    if (
+      !confirm(
+        "Arrêter le serveur du questionnaire ?\n\nLes réponses déjà enregistrées sont gardées dans le fichier. La page et le partage réseau ne répondront plus jusqu'à ce que l'agent le relance (questionnaire « " +
+          DATA.id +
+          ' »).',
+      )
+    )
+      return
+    for (const id of [...dirty]) await flush(id)
+    try {
+      await api('POST', '/stop')
+    } catch (e) {
+      if (e.status) return showBanner('Arrêt impossible : ' + e.message)
+    }
+    stopped = true
+    clearInterval(pollTimer)
+    shareOpen = false
+    renderShare()
+    document.getElementById('stop-btn')?.setAttribute('disabled', '')
+    document.getElementById('share-btn')?.setAttribute('disabled', '')
+    setStatus('offline', 'Serveur arrêté')
+    showBanner(
+      'Serveur arrêté : les modifications ne sont plus enregistrées. Pour reprendre, demander à l’agent de relancer le questionnaire « ' +
+        DATA.id +
+        ' », puis rouvrir la page à l’URL qu’il donne.',
+    )
+  }
+  function goneOffline() {
+    if (stopped) return setStatus('offline', 'Serveur arrêté')
+    offline++
+    setStatus('offline', 'Hors ligne')
+    if (offline >= 2)
+      showBanner(
+        "Serveur injoignable : les réponses en cours restent dans cette page tant qu'elle est ouverte. Utilisez l’icône « Télécharger avec mes réponses » (en haut à droite) pour ne rien perdre.",
+      )
+  }
+  async function poll() {
+    try {
+      const s = await api('GET', '/state?rev=' + rev)
+      offline = 0
+      hideBanner()
+      if (s.specRev && s.specRev !== SPEC_REV && !dirty.size) {
+        // The agent updated the questions: the page reloads, keeping its scroll position.
+        try {
+          sessionStorage.setItem(LS_KEY + ':scroll', String(scrollY))
+        } catch {}
+        location.reload()
+        return
+      }
+      if (s.share) {
+        const was = JSON.stringify(share)
+        share = s.share
+        if (was !== JSON.stringify(share)) renderShare()
+      }
+      let skipped = false
+      if (s.answers) {
+        const ids = new Set([...Object.keys(answers), ...Object.keys(s.answers)])
+        for (const id of ids) {
+          if (!BY_ID.has(id) || dirty.has(id) || same(answers[id], s.answers[id])) continue
+          const card = document.getElementById('q-' + id)
+          if (card && card.contains(document.activeElement)) {
+            skipped = true
+            continue
+          }
+          if (s.answers[id]) answers[id] = s.answers[id]
+          else delete answers[id]
+          rerender(id)
+        }
+        applyVisibility()
+        updateProgress()
+      }
+      if (!skipped) rev = s.rev
+      for (const id of [...dirty]) flush(id) // sends again what could not leave (network cut)
+      if (!dirty.size) setStatus('saved', 'Enregistré')
+    } catch (e) {
+      if (!e.status) goneOffline()
+    }
+  }
+
+  // ---------- attachments ----------
+  const readAsDataURL = blob =>
+    new Promise((resolve, reject) => {
+      const r = new FileReader()
+      r.onload = () => resolve(r.result)
+      r.onerror = () => reject(r.error)
+      r.readAsDataURL(blob)
+    })
+  async function addFiles(id, list) {
+    for (const file of list) {
+      if (SERVED) {
+        if (file.size > MAX_UPLOAD) {
+          errors[id] = file.name + ' : fichier trop gros (25 Mo max)'
+          refreshMeta(id)
+          continue
+        }
+        setStatus('saving', 'Envoi de ' + file.name + '…')
+        try {
+          const r = await api('POST', '/files?id=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(file.name), null, file)
+          if (r.answer) answers[id] = r.answer
+          else delete answers[id]
+          setStatus('saved', 'Enregistré')
+        } catch (e) {
+          errors[id] = file.name + ' : ' + e.message
+          setStatus('error', 'Envoi refusé')
+        }
+      } else {
+        if (file.size > MAX_EMBED) {
+          errors[id] = file.name + ' : trop gros pour un fichier sans serveur (5 Mo max)'
+          refreshMeta(id)
+          continue
+        }
+        const data = await readAsDataURL(file)
+        setAnswer(id, x => {
+          x.files = (x.files || []).concat({ name: file.name, size: file.size, data })
+        })
+      }
+    }
+    rerender(id)
+    updateProgress()
+  }
+  async function removeFile(id, f) {
+    if (SERVED && f.path) {
+      try {
+        const r = await api('DELETE', '/files?id=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(f.name))
+        if (r.answer) answers[id] = r.answer
+        else delete answers[id]
+      } catch (e) {
+        errors[id] = e.message
+      }
+    } else
+      setAnswer(id, x => {
+        x.files = (x.files || []).filter(y => y.name !== f.name || y.data !== f.data)
+      })
+    rerender(id)
+    updateProgress()
+  }
+  function fileHref(id, f) {
+    // An embedded attachment: only a data URL is accepted (never a javascript: one from an edited file).
+    if (f.data) return /^data:/i.test(f.data) ? f.data : '#'
+    return withToken('/files/' + encodeURIComponent(id) + '/' + encodeURIComponent(f.name))
+  }
+  function picker(id) {
+    const input = el('input', { type: 'file', multiple: true, hidden: true })
+    input.addEventListener('change', () => {
+      if (input.files.length) addFiles(id, [...input.files])
+    })
+    document.body.append(input)
+    input.click()
+    setTimeout(() => input.remove(), 60000)
+  }
+
+  // ---------- download ----------
+  async function downloadFile() {
+    const out = clone(answers)
+    // The server's attachments are embedded in the file, so that it travels alone.
+    for (const [id, a] of Object.entries(out)) {
+      for (const f of a.files || []) {
+        if (f.data || !SERVED) continue
+        try {
+          f.data = await readAsDataURL(await (await fetch(fileHref(id, f))).blob())
+          delete f.path
+        } catch {}
+      }
+    }
+    const data = Object.assign({}, DATA, { answers: out, updatedAt: new Date().toISOString() })
+    const root = document.documentElement.cloneNode(true)
+    root.removeAttribute('data-theme')
+    root.querySelector('#app').innerHTML = ''
+    root.querySelectorAll('body > input[type=file]').forEach(n => n.remove())
+    root.querySelector('#ask-user-data').textContent = JSON.stringify(data).replace(/</g, '\\u003c')
+    const html = '<!DOCTYPE html>\n' + root.outerHTML
+    let name = (DATA.id || 'questionnaire') + '.html'
+    if (!SERVED) {
+      const seg = decodeURIComponent(location.pathname.split('/').pop() || '')
+      if (seg.endsWith('.html')) name = seg
+    }
+    const a = el('a', { href: URL.createObjectURL(new Blob([html], { type: 'text/html' })), download: name })
+    document.body.append(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+  }
+
+  // ---------- sharing ----------
+  // Sharing on the local network: share = { active, port?, urls? } as the server returns it.
+  let shareOpen = false,
+    shareBusy = false,
+    shareErr = ''
+  async function setShare(on) {
+    shareBusy = true
+    shareErr = ''
+    renderShare()
+    try {
+      share = await api(on ? 'POST' : 'DELETE', '/share')
+    } catch (e) {
+      shareErr = e.status ? e.message : 'le serveur du questionnaire ne répond pas (arrêté ?). Demander à l’agent de relancer le questionnaire « ' + DATA.id + ' », puis rouvrir la page à l’URL donnée.'
+    }
+    shareBusy = false
+    renderShare()
+  }
+  function urlRow(label, url) {
+    const input = el('input', { type: 'text', readOnly: true, value: url, 'aria-label': 'URL ' + label })
+    const copy = el('button', {
+      text: 'Copier',
+      onclick: async () => {
+        try {
+          await navigator.clipboard.writeText(url)
+        } catch {
+          input.select()
+          document.execCommand('copy')
+        }
+        copy.textContent = 'Copié'
+        setTimeout(() => (copy.textContent = 'Copier'), 1500)
+      },
+    })
+    return el('div', { class: 'url' }, el('span', { class: 'iface', text: label }), input, copy)
+  }
+  function toggleShare(open) {
+    shareOpen = open
+    renderShare()
+    if (!open) document.getElementById('share-btn')?.focus()
+  }
+  // A small window above the content: Escape or a click elsewhere closes it.
+  document.addEventListener('click', e => {
+    if (!shareOpen) return
+    const box = document.getElementById('share'),
+      btn = document.getElementById('share-btn')
+    if (!e.target.isConnected || box?.contains(e.target) || btn?.contains(e.target)) return
+    shareOpen = false
+    renderShare()
+  })
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && shareOpen) toggleShare(false)
+  })
+  function renderShare() {
+    const box = document.getElementById('share')
+    if (!box) return
+    const on = !!share.active
+    const btn = document.getElementById('share-btn')
+    if (btn) {
+      const t = on ? 'Partage actif sur le réseau local' : 'Partager sur le réseau local'
+      btn.classList.toggle('has', on)
+      btn.title = t
+      btn.setAttribute('aria-label', t)
+      btn.setAttribute('aria-expanded', String(shareOpen))
+    }
+    if (box.hidden && shareOpen)
+      anim(
+        box,
+        [
+          { opacity: 0, transform: 'translateY(-6px) scale(.98)' },
+          { opacity: 1, transform: 'none' },
+        ],
+        180,
+      )
+    box.hidden = !shareOpen
+    const toggle = el('button', { disabled: shareBusy, text: shareBusy ? 'Patientez…' : on ? 'Arrêter' : 'Activer', onclick: () => setShare(!on) })
+    const blk = el(
+      'div',
+      { class: 'sblock' },
+      el('div', { class: 'shead' }, el('strong', { text: 'Réseau local' }), toggle),
+      el('div', { class: 'sinfo', text: 'Direct, sans intermédiaire. Ne fonctionne que si le pare-feu de ce poste accepte les connexions entrantes.' }),
+    )
+    if (shareErr) blk.append(el('div', { class: 'err', text: 'Impossible : ' + shareErr }))
+    if (on) {
+      blk.append(...(share.urls.length ? share.urls.map(u => urlRow(u.iface, u.url)) : [el('div', { class: 'err', text: 'Aucune interface réseau détectée.' })]))
+      blk.append(
+        el('small', {
+          text:
+            'Si un autre poste n’arrive pas à ouvrir la page, le pare-feu de ce poste bloque le port ' +
+            share.port +
+            ' (règle à demander à l’administrateur). En attendant : icône « Télécharger avec mes réponses » puis envoyer le fichier.',
+        }),
+      )
+    }
+    box.replaceChildren(
+      el('button', { class: 'icon sclose', title: 'Fermer', 'aria-label': 'Fermer', onclick: () => toggleShare(false) }, icon('close')),
+      el('div', { class: 'sinfo', text: 'Toute personne qui a une de ces URL peut lire et modifier les réponses.' }),
+      blk,
+    )
+  }
+
+  // ---------- drawing the controls ----------
+  let uidn = 0
+  const uid = () => 'c' + ++uidn
+
+  // q: a question or a field; get() returns { value, other }; mut(fn, debounce, opts) changes the answer.
+  function control(q, get, mut) {
+    const a = get()
+    const name = uid()
+    switch (q.type) {
+      case 'single':
+      case 'multi': {
+        const multi = q.type === 'multi'
+        const kind = multi ? 'checkbox' : 'radio'
+        const cur = multi ? a.value || [] : a.value
+        const otherOn = typeof a.other === 'string'
+        const otherText = el('input', {
+          type: 'text',
+          placeholder: 'Préciser…',
+          value: a.other || '',
+          disabled: !otherOn,
+          'aria-label': 'Autre, préciser',
+          oninput: () =>
+            mut(x => {
+              x.other = otherText.value
+              if (!multi) delete x.value
+            }, true),
+        })
+        const box = el('div', { class: 'opts' + (q.descriptions && Object.keys(q.descriptions).length ? ' one' : ''), role: multi ? 'group' : 'radiogroup' })
+        for (const o of q.options) {
+          const input = el('input', {
+            type: kind,
+            name,
+            checked: multi ? cur.includes(o) : cur === o,
+            onchange: () =>
+              mut(x => {
+                if (multi) {
+                  const set = new Set(x.value || [])
+                  input.checked ? set.add(o) : set.delete(o)
+                  x.value = normMulti(q, [...set])
+                } else {
+                  x.value = o
+                  delete x.other
+                  otherText.disabled = true
+                }
+              }),
+          })
+          box.append(optLabel(input, o, q.descriptions && q.descriptions[o]))
+        }
+        if (q.other) {
+          const input = el('input', {
+            type: kind,
+            name,
+            checked: otherOn,
+            'aria-label': 'Autre',
+            onchange: () => {
+              otherText.disabled = !input.checked
+              if (input.checked) otherText.focus()
+              mut(x => {
+                if (input.checked) {
+                  x.other = otherText.value
+                  if (!multi) delete x.value
+                } else delete x.other
+              })
+            },
+          })
+          box.append(el('label', { class: 'opt' }, input, el('span', { text: 'Autre' }), otherText))
+        }
+        return box
+      }
+      case 'bool':
+        if (q.descriptions) {
+          // With descriptions, Oui / Non are drawn as choices, each with its text.
+          const box = el('div', { class: 'opts one', role: 'radiogroup' })
+          for (const v of [true, false]) {
+            const t = v ? 'Oui' : 'Non'
+            box.append(
+              optLabel(
+                el('input', {
+                  type: 'radio',
+                  name,
+                  checked: a.value === v,
+                  onchange: () =>
+                    mut(x => {
+                      x.value = v
+                    }),
+                }),
+                t,
+                q.descriptions[t],
+              ),
+            )
+          }
+          return box
+        }
+      // fallthrough
+      case 'scale': {
+        const vals = q.type === 'bool' ? [true, false] : range(q.min ?? 1, q.max ?? 5)
+        const seg = el('div', { class: 'seg', role: 'radiogroup' })
+        for (const v of vals) {
+          seg.append(
+            el(
+              'label',
+              {},
+              el('input', {
+                type: 'radio',
+                name,
+                checked: a.value === v,
+                onchange: () =>
+                  mut(x => {
+                    x.value = v
+                  }),
+              }),
+              q.type === 'bool' ? (v ? 'Oui' : 'Non') : String(v),
+            ),
+          )
+        }
+        if (q.type === 'bool') return seg
+        return el('div', { class: 'scale' }, q.minLabel && el('span', { class: 'end', text: q.minLabel }), seg, q.maxLabel && el('span', { class: 'end', text: q.maxLabel }))
+      }
+      case 'text': {
+        const input = el(q.multiline ? 'textarea' : 'input', { type: q.multiline ? undefined : 'text', placeholder: q.placeholder || '', 'aria-label': q.label })
+        input.value = a.value || ''
+        input.addEventListener('input', () =>
+          mut(x => {
+            x.value = input.value
+          }, true),
+        )
+        return input
+      }
+      case 'number': {
+        const input = el('input', { type: 'number', 'aria-label': q.label })
+        if (q.min !== undefined) input.min = q.min
+        if (q.max !== undefined) input.max = q.max
+        input.step = q.step ?? 'any'
+        input.value = a.value ?? ''
+        const msg = el('div', { class: 'err', hidden: true })
+        input.addEventListener('input', () => {
+          const ok = input.checkValidity()
+          input.classList.toggle('invalid', !ok)
+          msg.hidden = ok
+          msg.textContent = ok ? '' : 'Valeur hors limites' + (q.min !== undefined || q.max !== undefined ? ' (' + (q.min ?? '−∞') + ' à ' + (q.max ?? '+∞') + ')' : '')
+          if (ok)
+            mut(x => {
+              x.value = input.value === '' ? null : input.valueAsNumber
+            }, true)
+        })
+        return el('div', {}, input, q.unit && el('span', { class: 'unit', text: q.unit }), msg)
+      }
+      case 'date': {
+        const input = el('input', { type: 'date', 'aria-label': q.label })
+        input.value = a.value || ''
+        input.addEventListener('change', () =>
+          mut(x => {
+            x.value = input.value || null
+          }),
+        )
+        return input
+      }
+      case 'rank': {
+        const order = a.value || q.options.slice()
+        const list = el('ol', { class: 'rank' + (a.value ? '' : ' unset') })
+        const move = (i, d) => {
+          const o = order.slice()
+          ;[o[i], o[i + d]] = [o[i + d], o[i]]
+          mut(
+            x => {
+              x.value = o
+            },
+            false,
+            { focus: '[data-item="' + CSS.escape(o[i + d]) + '"] [data-dir="' + (d < 0 ? 'up' : 'down') + '"]' },
+          )
+        }
+        order.forEach((o, i) =>
+          list.append(
+            el(
+              'li',
+              { 'data-item': o },
+              el('span', { class: 'pos', text: i + 1 + '.' }),
+              el('span', { class: 'txt', text: o }),
+              el('button', { text: '↑', 'data-dir': 'up', disabled: i === 0, 'aria-label': 'Monter ' + o, onclick: () => move(i, -1) }),
+              el('button', { text: '↓', 'data-dir': 'down', disabled: i === order.length - 1, 'aria-label': 'Descendre ' + o, onclick: () => move(i, 1) }),
+            ),
+          ),
+        )
+        if (a.value) return list
+        return el(
+          'div',
+          {},
+          list,
+          el('button', {
+            class: 'link',
+            text: 'Garder cet ordre',
+            onclick: () =>
+              mut(
+                x => {
+                  x.value = order
+                },
+                false,
+                {},
+              ),
+          }),
+        )
+      }
+      case 'file':
+        return el('button', { class: 'dropzone', type: 'button', text: 'Glisser un fichier ici ou cliquer pour choisir', onclick: () => picker(q.id) })
+    }
+    return el('div', { class: 'err', text: 'Type non pris en charge : ' + q.type })
+  }
+  function optLabel(input, text, desc) {
+    if (!desc) return el('label', { class: 'opt' }, input, el('span', { text }))
+    return el('label', { class: 'opt described' }, input, el('span', { class: 'otext' }, el('span', { text }), el('span', { class: 'odesc', html: md(desc) })))
+  }
+  function range(a, b) {
+    const r = []
+    for (let i = a; i <= b; i++) r.push(i)
+    return r
+  }
+
+  // ---------- drawing the questions ----------
+  function questionMut(id) {
+    return (fn, debounce, opts) => {
+      setAnswer(id, fn, debounce)
+      if (opts) rerender(id, opts.focus)
+    }
+  }
+  function renderQuestion(q, n) {
+    const a = answers[q.id] || {}
+    const outer = el('section', { class: 'card', id: 'q-' + q.id, 'data-n': n })
+    const side = el('div', { class: 'qside' })
+    const card = el('div', { class: 'qbody' })
+    outer.append(side, card)
+    const label = el('div', { class: 'qlabel' }, el('span', { class: 'qnum', text: n + '.' }), q.label)
+    if (CHANGED[q.id] === 'new') label.append(el('span', { class: 'tag', text: 'Nouveau' }))
+    if (CHANGED[q.id] === 'modified') label.append(el('span', { class: 'tag mod', text: 'Modifiée' }))
+    if (a.detail) label.append(el('span', { class: 'pill', text: 'À détailler' }))
+    card.append(el('div', { class: 'qhead' }, label))
+    if (q.help) card.append(el('div', { class: 'help', html: md(q.help) }))
+
+    if (q.recommended !== undefined) {
+      card.append(
+        el(
+          'div',
+          { class: 'recbox' },
+          el('span', { class: 'badge', text: 'Recommandé : ' + fmt(q, q.recommended) }),
+          el('button', {
+            class: 'rec',
+            'data-role': 'accept',
+            text: 'Accepter',
+            onclick: () => {
+              acceptRec(q)
+              rerender(q.id)
+            },
+          }),
+        ),
+      )
+    }
+
+    if (q.type === 'form') {
+      const fields = el('div', { class: 'fields' })
+      for (const f of q.fields) {
+        const get = () => (answers[q.id] && answers[q.id].value && answers[q.id].value[f.id]) || {}
+        const mut = (fn, debounce, opts) => {
+          setAnswer(
+            q.id,
+            x => {
+              x.value = x.value && typeof x.value === 'object' && !Array.isArray(x.value) ? x.value : {}
+              const fa = x.value[f.id] || {}
+              fn(fa)
+              cleanAnswer(fa, true)
+              if (Object.keys(fa).length) x.value[f.id] = fa
+              else delete x.value[f.id]
+            },
+            debounce,
+          )
+          if (opts) rerender(q.id, opts.focus)
+        }
+        fields.append(
+          el('div', { class: 'field' }, el('div', { class: 'flabel', text: f.label }), f.help && el('div', { class: 'help', html: md(f.help) }), el('div', { class: 'control' }, control(f, get, mut))),
+        )
+      }
+      card.append(fields)
+    } else {
+      card.append(
+        el(
+          'div',
+          { class: 'control' },
+          control(q, () => answers[q.id] || {}, questionMut(q.id)),
+        ),
+      )
+    }
+
+    card.append(el('div', { class: 'csum', 'data-role': 'csum' }))
+    // Attachments and comment: a tinted band at the bottom of the card.
+    const xwrap = el('div', { class: 'xwrap' })
+    if (a.files && a.files.length) {
+      xwrap.append(
+        el(
+          'div',
+          { class: 'extra' },
+          el('div', { class: 'xlabel', text: 'Pièces jointes :' }),
+          el(
+            'div',
+            { class: 'files' },
+            a.files.map(f =>
+              el(
+                'span',
+                { class: 'chip' },
+                el('a', { href: fileHref(q.id, f), download: f.name, text: f.name }),
+                el('small', { text: size(f.size) }),
+                el('button', { text: '×', title: 'Retirer ' + f.name, 'aria-label': 'Retirer ' + f.name, onclick: () => removeFile(q.id, f) }),
+              ),
+            ),
+          ),
+        ),
+      )
+    }
+
+    const cid = uid()
+    const comment = el('textarea', { id: cid, placeholder: 'Précision, réserve, contexte…' })
+    comment.value = a.comment || ''
+    comment.addEventListener('input', () =>
+      setAnswer(
+        q.id,
+        x => {
+          x.comment = comment.value
+        },
+        true,
+      ),
+    )
+    const cbox = el('div', { class: 'extra', hidden: !a.comment }, el('label', { for: cid, text: 'Commentaire :' }), comment)
+    xwrap.append(cbox)
+    card.append(el('div', { class: 'err', 'data-role': 'error', hidden: true }), xwrap)
+
+    // Icons on the left, in a fixed order; “Effacer” last, hidden (without shifting the others) when there is nothing to clear.
+    const detail = el(
+      'button',
+      {
+        class: 'icon',
+        'aria-pressed': a.detail ? 'true' : 'false',
+        title: 'Demander de détailler la question',
+        'aria-label': 'Demander de détailler la question',
+        onclick: () => {
+          setAnswer(q.id, x => {
+            x.detail = !x.detail
+          })
+          rerender(q.id, '[data-role=detail]')
+        },
+      },
+      icon('detail'),
+    )
+    detail.dataset.role = 'detail'
+    const commentBtn = el(
+      'button',
+      {
+        class: 'icon' + (a.comment ? ' has' : ''),
+        title: 'Ajouter un commentaire',
+        'aria-label': 'Ajouter un commentaire',
+        onclick: () => {
+          if (cbox.hidden) {
+            animHeight(outer, () => {
+              cbox.hidden = false
+            })
+            appear(cbox, -4)
+          }
+          comment.focus()
+        },
+      },
+      icon('comment'),
+    )
+    commentBtn.dataset.role = 'comment'
+    const attach = el(
+      'button',
+      { class: 'icon' + (a.files && a.files.length ? ' has' : ''), title: 'Joindre un fichier (ou le glisser sur la question)', 'aria-label': 'Joindre un fichier', onclick: () => picker(q.id) },
+      icon('attach'),
+    )
+    const clear = el(
+      'button',
+      {
+        class: 'icon',
+        title: 'Effacer la réponse (les pièces jointes sont gardées)',
+        'aria-label': 'Effacer la réponse',
+        onclick: () => {
+          setAnswer(q.id, x => {
+            for (const k of Object.keys(x)) if (k !== 'files') delete x[k]
+          })
+          rerender(q.id)
+        },
+      },
+      icon('clear'),
+    )
+    clear.dataset.role = 'clear'
+    const fold = el('button', {
+      class: 'icon',
+      onclick: () => {
+        setFold(q.id, !folded.has(q.id))
+        outer.querySelector('[data-role=fold]').focus()
+      },
+    })
+    fold.dataset.role = 'fold'
+    side.append(fold, detail, commentBtn, attach, clear)
+    applyFold(outer, q.id)
+
+    // A file can be dropped anywhere on the question.
+    const hasFiles = e => e.dataTransfer && [...e.dataTransfer.types].includes('Files')
+    outer.addEventListener('dragover', e => {
+      if (hasFiles(e)) {
+        e.preventDefault()
+        outer.classList.add('dropping')
+      }
+    })
+    outer.addEventListener('dragleave', e => {
+      if (!outer.contains(e.relatedTarget)) outer.classList.remove('dropping')
+    })
+    outer.addEventListener('drop', e => {
+      if (!hasFiles(e)) return
+      e.preventDefault()
+      outer.classList.remove('dropping')
+      addFiles(q.id, [...e.dataTransfer.files])
+    })
+
+    refreshMeta(q.id, outer)
+    return outer
+  }
+  function acceptRec(q) {
+    setAnswer(q.id, x => {
+      if (q.type === 'form') {
+        x.value = x.value || {}
+        for (const [fid, v] of Object.entries(q.recommended)) if (empty(x.value[fid]?.value)) x.value[fid] = { value: clone(v) }
+      } else {
+        x.value = q.type === 'multi' ? normMulti(q, q.recommended) : clone(q.recommended)
+        delete x.other
+      }
+    })
+  }
+  function refreshMeta(id, card) {
+    card = card || document.getElementById('q-' + id)
+    if (!card) return
+    const q = BY_ID.get(id),
+      a = answers[id] || {}
+    card.classList.toggle('treated', treated(q))
+    const clear = card.querySelector('[data-role=clear]')
+    card.querySelector('[data-role=comment]')?.classList.toggle('has', !!(a.comment && a.comment.trim()))
+    if (clear) clear.classList.toggle('off', !Object.keys(stripAt(a)).some(k => k !== 'files'))
+    const acc = card.querySelector('[data-role=accept]')
+    if (acc) {
+      acc.hidden =
+        q.type === 'form' ? Object.entries(q.recommended).every(([fid, v]) => same(a.value?.[fid]?.value, v)) : same(a.value, q.type === 'multi' ? normMulti(q, q.recommended) : q.recommended)
+    }
+    const err = card.querySelector('[data-role=error]')
+    if (err) {
+      err.hidden = !errors[id]
+      err.textContent = errors[id] || ''
+    }
+    const sum = card.querySelector('[data-role=csum]')
+    if (sum) sum.replaceChildren(...brief(q, a))
+  }
+  // A one-line summary, shown when the question is folded.
+  // Coloured icons (details asked, comment, attachments), then the answer's text.
+  function brief(q, a) {
+    const bits = []
+    const v = q.type === 'form' ? fmt(q, a.value || {}) : fmt(q, a.value)
+    if (v) bits.push(v)
+    if (typeof a.other === 'string' && a.other.trim()) bits.push('Autre : ' + a.other.trim())
+    const icons = el('span', { class: 'cicons' })
+    const mark = (cls, name, title, n) => {
+      const sp = el('span', { class: cls, title, 'aria-label': title }, icon(name))
+      if (n) sp.append(String(n))
+      icons.append(sp)
+    }
+    if (a.detail) mark('i-detail', 'detail', 'Précisions demandées')
+    if (a.comment && a.comment.trim()) mark('i-comment', 'comment', 'Commentaire')
+    if (a.files && a.files.length) mark('i-files', 'attach', a.files.length + ' pièce' + (a.files.length > 1 ? 's' : '') + ' jointe' + (a.files.length > 1 ? 's' : ''), a.files.length)
+    return [icons.childNodes.length && icons, el('span', { class: 'ctext', text: bits.length ? bits.join(' · ') : 'Sans réponse' })].filter(Boolean)
+  }
+
+  // ---------- folded questions (kept in this browser alone) ----------
+  const FOLD_KEY = LS_KEY + ':folded'
+  const folded = new Set(
+    (() => {
+      try {
+        return JSON.parse(store.get(FOLD_KEY) || '[]')
+      } catch {
+        return []
+      }
+    })().filter(id => BY_ID.has(id)),
+  )
+  function applyFold(card, id) {
+    const on = folded.has(id)
+    card.classList.toggle('folded', on)
+    const b = card.querySelector('[data-role=fold]')
+    if (b) {
+      if (!b.firstChild) b.append(icon('fold'))
+      const t = on ? 'Déplier la question' : 'Replier la question'
+      b.title = t
+      b.setAttribute('aria-label', t)
+      b.setAttribute('aria-expanded', String(!on))
+    }
+  }
+  function setFold(id, on) {
+    on ? folded.add(id) : folded.delete(id)
+    store.set(FOLD_KEY, JSON.stringify([...folded]))
+    const card = document.getElementById('q-' + id)
+    if (card) {
+      animHeight(card, () => applyFold(card, id))
+      if (!on) anim(card.querySelector('.qbody'), [{ opacity: 0.3 }, { opacity: 1 }], 260)
+    }
+    updateFoldAll()
+  }
+  function updateFoldAll() {
+    const b = document.getElementById('foldall')
+    if (b) b.textContent = QS.every(q => folded.has(q.id)) ? 'Tout déplier' : 'Tout replier'
+  }
+  function foldAll() {
+    const on = !QS.every(q => folded.has(q.id))
+    for (const q of QS) setFold(q.id, on)
+  }
+  function rerender(id, focusSel) {
+    const old = document.getElementById('q-' + id)
+    if (!old) return
+    const card = renderQuestion(BY_ID.get(id), old.dataset.n)
+    card.hidden = old.hidden
+    old.replaceWith(card)
+    if (focusSel) {
+      const f = card.querySelector(focusSel)
+      if (f && !f.disabled) f.focus()
+      else card.querySelector('button:not([disabled])')?.focus()
+    }
+  }
+  function applyVisibility() {
+    for (const q of QS) {
+      if (!q.showIf) continue
+      const card = document.getElementById('q-' + q.id)
+      if (!card) continue
+      const show = visible(q)
+      if (show && card.hidden) {
+        card.hidden = false
+        appear(card, -8)
+      } else card.hidden = !show
+    }
+  }
+
+  // ---------- header ----------
+  function setStatus(cls, text) {
+    const s = document.getElementById('status')
+    if (s) {
+      s.className = 'status ' + cls
+      s.textContent = text
+    }
+  }
+  function updateProgress() {
+    const shown = QS.filter(q => visible(q))
+    const n = shown.filter(treated).length
+    const bar = document.getElementById('bar'),
+      txt = document.getElementById('ptext')
+    if (bar) bar.style.width = (shown.length ? (100 * n) / shown.length : 0) + '%'
+    if (txt) txt.textContent = n + ' / ' + shown.length + ' traitées'
+    setFavicon(shown.length > 0 && n === shown.length)
+    TABS.forEach((t, i) => {
+      const c = document.getElementById('tabn-' + i)
+      if (!c) return
+      const vis = t.qs.filter(q => visible(q)),
+        k = vis.filter(treated).length
+      c.textContent = k + '/' + vis.length
+      c.classList.toggle('done', vis.length > 0 && k === vis.length)
+    })
+  }
+  function showBanner(text) {
+    const b = document.getElementById('banner')
+    b.textContent = text
+    if (b.hidden) {
+      b.hidden = false
+      appear(b, -6)
+    }
+  }
+  function hideBanner() {
+    const b = document.getElementById('banner')
+    if (b && !b.classList.contains('info')) b.hidden = true
+  }
+
+  // ---------- theme ----------
+  const THEMES = ['auto', 'light', 'dark']
+  const THEME_LABEL = { auto: 'Thème : celui du système', light: 'Thème : clair', dark: 'Thème : sombre' }
+  let theme = THEMES.includes(store.get('ask-user:theme')) ? store.get('ask-user:theme') : 'auto'
+  function applyTheme() {
+    if (theme === 'auto') document.documentElement.removeAttribute('data-theme')
+    else document.documentElement.setAttribute('data-theme', theme)
+    const b = document.getElementById('theme-btn')
+    if (b) {
+      b.replaceChildren(icon(theme))
+      b.title = THEME_LABEL[theme] + ' (cliquer pour changer)'
+      b.setAttribute('aria-label', THEME_LABEL[theme])
+    }
+  }
+
+  // ---------- tabs ----------
+  let activeTab = 0
+  function selectTab(i, remember, toTop) {
+    activeTab = i
+    TABS.forEach((_, k) => {
+      const t = document.getElementById('tab-' + k),
+        p = document.getElementById('panel-' + k)
+      if (t) {
+        t.setAttribute('aria-selected', String(k === i))
+        t.tabIndex = k === i ? 0 : -1
+      }
+      if (p) {
+        const was = p.hidden
+        p.hidden = k !== i
+        if (was && k === i && remember) appear(p, 8)
+      }
+    })
+    if (remember) {
+      try {
+        sessionStorage.setItem(LS_KEY + ':tab', String(i))
+      } catch {}
+    }
+    if (toTop) scrollTo(0, 0)
+  }
+
+  function render() {
+    document.title = DATA.title
+    const download = el(
+      'button',
+      { class: 'icon', title: 'Télécharger avec mes réponses (fichier autonome à envoyer)', 'aria-label': 'Télécharger avec mes réponses', onclick: downloadFile },
+      icon('download'),
+    )
+    const shareBtn = LOCAL && el('button', { id: 'share-btn', class: 'icon', 'aria-controls': 'share', 'aria-haspopup': 'dialog', onclick: () => toggleShare(!shareOpen) }, icon('share'))
+    const inner = el(
+      'div',
+      { class: 'inner' },
+      el(
+        'div',
+        { class: 'titlerow' },
+        el('h1', { text: DATA.title }),
+        el(
+          'div',
+          { class: 'right' },
+          el('span', { id: 'status', class: 'status', text: SERVED ? 'Connexion…' : 'Fichier local' }),
+          el('button', {
+            id: 'theme-btn',
+            class: 'icon',
+            onclick: () => {
+              theme = THEMES[(THEMES.indexOf(theme) + 1) % 3]
+              store.set('ask-user:theme', theme)
+              applyTheme()
+            },
+          }),
+          download,
+          shareBtn,
+          LOCAL &&
+            el('button', { id: 'stop-btn', class: 'icon', title: 'Arrêter le serveur du questionnaire', 'aria-label': 'Arrêter le serveur du questionnaire', onclick: stopServer }, icon('power')),
+        ),
+      ),
+      el('div', { class: 'progress' }, el('div', { class: 'bar' }, el('i', { id: 'bar' })), el('span', { id: 'ptext' }), el('button', { id: 'foldall', class: 'foldall', onclick: foldAll })),
+    )
+    if (TABS.length) {
+      const bar = el('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Onglets du questionnaire' })
+      TABS.forEach((t, i) =>
+        bar.append(
+          el(
+            'button',
+            {
+              role: 'tab',
+              id: 'tab-' + i,
+              'aria-controls': 'panel-' + i,
+              onclick: () => selectTab(i, true, true),
+              onkeydown: e => {
+                const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
+                if (d) {
+                  e.preventDefault()
+                  selectTab((i + d + TABS.length) % TABS.length)
+                  document.getElementById('tab-' + activeTab).focus()
+                }
+              },
+            },
+            t.label,
+            t.qs.some(q => CHANGED[q.id]) && el('span', { class: 'dot', title: 'Questions nouvelles ou modifiées' }),
+            el('small', { id: 'tabn-' + i }),
+          ),
+        ),
+      )
+      inner.append(bar)
+    }
+    if (LOCAL) inner.append(el('div', { id: 'share', class: 'share', role: 'dialog', 'aria-label': 'Partage', hidden: true }))
+    const header = el('header', { class: 'top' }, inner)
+    const wrap = el('div', { class: 'wrap' })
+    const banner = el('div', { id: 'banner', class: 'banner', hidden: true })
+    if (!SERVED) {
+      banner.className = 'banner info'
+      banner.hidden = false
+      banner.textContent =
+        'Fichier ouvert sans serveur : vos réponses sont gardées dans ce navigateur. Pour les transmettre, cliquez sur l’icône « Télécharger avec mes réponses » (en haut à droite) et renvoyez le fichier obtenu.'
+    }
+    wrap.append(banner)
+    if (DATA.intro) wrap.append(el('div', { class: 'intro', html: md(DATA.intro) }))
+    let n = 0
+    const renderItems = (items, into) => {
+      for (const q of items) {
+        if (q.type === 'section') {
+          into.append(el('h2', { class: 'section', text: q.label }))
+          if (q.help) into.append(el('div', { class: 'help', html: md(q.help) }))
+        } else into.append(renderQuestion(q, ++n))
+      }
+    }
+    if (TABS.length) {
+      TABS.forEach((t, i) => {
+        const panel = el('div', { class: 'tabpanel', role: 'tabpanel', id: 'panel-' + i, 'aria-labelledby': 'tab-' + i })
+        if (t.help) panel.append(el('div', { class: 'intro', html: md(t.help) }))
+        renderItems(t.items, panel)
+        panel.append(
+          el(
+            'div',
+            { class: 'tabnav' },
+            i > 0 ? el('button', { text: '← ' + TABS[i - 1].label, onclick: () => selectTab(i - 1, true, true) }) : el('span'),
+            i < TABS.length - 1 ? el('button', { class: 'primary', text: TABS[i + 1].label + ' →', onclick: () => selectTab(i + 1, true, true) }) : el('span'),
+          ),
+        )
+        wrap.append(panel)
+      })
+    } else renderItems(DATA.questions, wrap)
+    wrap.append(
+      el('footer', {
+        class: 'end',
+        text: SERVED ? "Les réponses sont enregistrées automatiquement. Prévenez l'agent quand vous avez terminé." : 'Pensez à télécharger le fichier avec vos réponses pour le renvoyer.',
+      }),
+    )
+    app.innerHTML = ''
+    app.append(header, wrap)
+    if (TABS.length) {
+      let saved = 0
+      try {
+        saved = Number(sessionStorage.getItem(LS_KEY + ':tab')) || 0
+      } catch {}
+      selectTab(saved < TABS.length ? saved : 0)
+    }
+    applyTheme()
+    applyVisibility()
+    updateProgress()
+    renderShare()
+    updateFoldAll()
+  }
+  // The cards' entrance when the page opens: slightly staggered, never in the way of typing.
+  function entrance() {
+    if (!MOTION) return
+    const cards = [...document.querySelectorAll('.card')].filter(c => c.offsetParent && c.getBoundingClientRect().top < innerHeight)
+    cards.slice(0, 8).forEach((c, i) =>
+      c.animate(
+        [
+          { opacity: 0, transform: 'translateY(10px)' },
+          { opacity: 1, transform: 'none' },
+        ],
+        { duration: 320, delay: i * 45, easing: EASE, fill: 'backwards' },
+      ),
+    )
+  }
+
+  if (!SERVED) loadLocal()
+  render()
+  let restored = false
+  try {
+    const y = sessionStorage.getItem(LS_KEY + ':scroll')
+    if (y !== null) {
+      sessionStorage.removeItem(LS_KEY + ':scroll')
+      scrollTo(0, Number(y))
+      restored = true
+    }
+  } catch {}
+  if (!restored) entrance() // no animation after an automatic reload (an update by the agent)
+  if (SERVED) {
+    poll()
+    pollTimer = setInterval(poll, 5000)
+  } else saveLocal()
+})()
+</script>
+</body>
+</html>
