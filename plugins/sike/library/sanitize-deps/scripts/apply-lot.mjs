@@ -212,7 +212,8 @@ if (opt('update')) {
 
 // a lockfile the readers cannot read whole (lockfiles.mjs throws rather than read part of it): the lot is abandoned,
 // the worktree restored, never a crash that leaves it changed
-const readLock = file => { try { return readLockfile(file); } catch (e) { return finish('abandoned', { step: 'read-lockfile', reason: `${file}: ${e.message}` }); } };
+// a declaration, not a constant: the bisection reads the lockfile too, and starts from a relock that failed above
+function readLock(file) { try { return readLockfile(file); } catch (e) { return finish('abandoned', { step: 'read-lockfile', reason: `${file}: ${e.message}` }); } }
 
 // ---- 2b. lock EXACTLY the planned versions. A range (^X) lets the relock take the highest eligible version, i.e.
 // possibly a version that pick-versions held back because of a registry signal (measured: X planned, the signalled

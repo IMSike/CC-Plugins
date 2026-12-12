@@ -18,7 +18,7 @@
 //   quick: part of the fast gate (lots A/B/C/E); every step runs in full mode (lot D, Phase 5).
 //   repeat: run N times, all must pass (tests x3).  warnings: regex counted in the log (default: none counted).
 //   timeoutMin: default 20.  Commands run with bash (Git Bash on Windows), cwd = --cwd, env = process + gate env.
-//   warnings presets (no regex escaping in JSON): "eslint" (stylish "12:5  warning"), "next" ("⚠ " lines), "vite"
+//   warnings presets (no regex escaping in JSON): "eslint" (stylish "12:5  warning"), "next" ("⚠ " lines, but the one of an empty build cache, which the packages do not write), "vite"
 //     ("(!)" / "warning:"), "webpack" ("WARNING in"), "stylelint" ("⚠"), "tsc-noemit" (none: tsc has no warnings).
 //   partial (top level, optional): ["firefox/webkit not installed locally", …] — what the local gate does NOT cover
 //     compared with the CI; copied into the verdict, reported in the limits of the report (it does not change the delivery mode).
@@ -59,7 +59,7 @@ mkdirSync(out, { recursive: true });
 
 const bash = (() => { const r = spawnSync('bash', ['-c', 'echo ok'], { encoding: 'utf8' }); return r.status === 0 ? 'bash' : null; })();
 const DEPREC = /DeprecationWarning|\bis deprecated\b|\[DEP\d{4}\]/g;
-const PRESETS = { eslint: '\\d+:\\d+\\s+warning\\s', next: '^\\s*⚠\\s', vite: '\\(!\\)|^\\s*warning:', webpack: 'WARNING in ', stylelint: '\\s⚠\\s', 'tsc-noemit': null };
+const PRESETS = { eslint: '\\d+:\\d+\\s+warning\\s', next: '^\\s*⚠\\s(?!No build cache found)', vite: '\\(!\\)|^\\s*warning:', webpack: 'WARNING in ', stylelint: '\\s⚠\\s', 'tsc-noemit': null };
 for (const s of cfg.steps) {
   if (s.warnings && Object.hasOwn(PRESETS, s.warnings)) s.warnings = PRESETS[s.warnings];
   if (writesFiles(s.cmd) && !s.allowWrite) { console.error(`step ${s.name}: "${s.cmd}" modifies files (--fix/--write): use the read-only form (eslint without --fix, prettier --check) or set "allowWrite": true with a reason`); process.exit(2); }

@@ -1113,7 +1113,7 @@ test('pick-versions exits 1 when --malware-check cannot run', async () => {
 
 test('gate counts warnings on every line, refuses writing commands but not their dry-run forms, nor a missing baseline', async () => {
   const repo = gateProject()
-  write(path.join(repo, 'next.js'), 'console.log(" ⚠ first\\n⚠ second\\nok\\n  ⚠ third")\n')
+  write(path.join(repo, 'next.js'), 'console.log(" ⚠ first\\n⚠ second\\nok\\n  ⚠ third\\n⚠ No build cache found. Please configure build caching for faster rebuilds.")\n')
   const next = await gate(repo, [{ name: 'build', cmd: 'node next.js', warnings: 'next' }])
   assert.equal(next.code, 0, next.stderr)
   assert.equal(next.verdict.steps[0].warnings, 3)
@@ -1979,6 +1979,30 @@ test('apply-lot reports a usage error when the rest of a bisection exits 2, and 
   const draft = await run('report-draft.mjs', ['--art', p.art, '--out', out])
   assert.equal(draft.code, 0, draft.stderr)
   assert.match(fs.readFileSync(out, 'utf8'), /Lot A en erreur d'usage/)
+})
+
+// ---- apply-lot: a lot whose relock fails is bisected like any red lot
+
+test('apply-lot bisects a lot whose relock fails, and commits what resolves', { timeout: 300_000 }, async t => {
+  if (!secureRegistry) return t.skip('openssl not found: no HTTPS registry')
+  serve(published('alpha', { '1.0.0': { age: 300 } }), published('beta', { '2.0.0': { age: 300 } }))
+  const repo = gateProject()
+  write(path.join(repo, '.gitignore'), 'node_modules/\n')
+  write(path.join(repo, 'package.json'), { name: 'demo', version: '1.0.0', dependencies: { alpha: '^1.0.0', beta: '^2.0.0' } })
+  await npm(repo, 'install --package-lock-only --ignore-scripts --no-audit', secureRegistry)
+  git(repo, ['add', '-A'])
+  git(repo, ['commit', '-q', '-m', 'deps'])
+  const p = { repo, gateFile: write(path.join(repo, '..', `${path.basename(repo)}-gate.json`), { steps: [{ name: 'test', cmd: 'node ok.js', quick: true }] }), art: path.join(repo, '..', `${path.basename(repo)}-art`) }
+  // alpha 1.1.0 is not published: the relock of the whole lot fails, beta alone resolves
+  serve(published('alpha', { '1.0.0': { age: 300 } }), published('beta', { '2.0.0': { age: 300 }, '2.1.0': { age: 30 } }))
+  const r = await applyLot(p, ['--lot', 'A', '--kind', 'A', '--set', 'alpha@1.1.0,beta@2.1.0', '--bisect'], secureRegistry)
+  const v = verdictOf(p.art, 'A')
+  assert.equal(r.code, 0, r.stdout + r.stderr + JSON.stringify(v))
+  assert.equal(v.status, 'bisected', JSON.stringify(v))
+  assert.match(JSON.stringify(v.bisect), /alpha@1\.1\.0/)
+  assert.equal(git(repo, ['status', '--porcelain']), '')
+  assert.match(git(repo, ['show', 'HEAD:package.json']), /"beta": "\^2\.1\.0"/)
+  assert.match(git(repo, ['show', 'HEAD:package.json']), /"alpha": "\^1\.0\.0"/)
 })
 
 // ---- lockfile-diff: every node_modules place of a name@version is checked
