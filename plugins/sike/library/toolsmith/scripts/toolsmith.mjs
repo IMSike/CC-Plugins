@@ -4,6 +4,9 @@
 //   import-openapi  --dir <folder> --spec <openapi.json> [--source <spec's URL or name>]
 //   checklist       --dir <folder>            catalog.json -> catalog.md (boxes to tick)
 //   apply-checklist --dir <folder>            catalog.md -> selected in catalog.json
+//   questions       --dir <folder>            catalog.json -> questions.json (a questionnaire for the ask-user skill)
+//   prefill         --dir <folder> --id <questionnaire>   brings the questionnaire to questions.json, each recommendation ticked
+//   apply-answers   --dir <folder>            `ask answers <id> --json` on stdin -> selected in catalog.json
 //   check           --dir <folder>            checks tool.json / catalog.json / SKILL.md
 //   status          --name <slug> [--home <dir>]
 //   install         --dir <folder> --name <slug> [--mode update|complete|replace] [--home <dir>]
@@ -177,13 +180,17 @@ function importOpenapi(f) {
 }
 
 // ------------------------------------------------------------------ checklist
+function byResource(ops) {
+  const byRes = new Map();
+  for (const o of ops) { const r = o.resource || o.id.split('.')[0]; if (!byRes.has(r)) byRes.set(r, []); byRes.get(r).push(o); }
+  return byRes;
+}
 function checklist(f) {
   const dir = resolve(f.dir || die('--dir requis'));
   const tool = readJson(join(dir, 'tool.json'));
   refuseOddIds(join(dir, 'catalog.json'));
   const ops = readJson(join(dir, 'catalog.json')).operations;
-  const byRes = new Map();
-  for (const o of ops) { const r = o.resource || o.id.split('.')[0]; if (!byRes.has(r)) byRes.set(r, []); byRes.get(r).push(o); }
+  const byRes = byResource(ops);
   const L = [`# ${tool.displayName} — choix des commandes`, '',
     `Cocher (\`[x]\`) les opérations à exposer comme commandes dédiées ; décocher celles à retirer.`,
     `Les opérations non cochées restent utilisables (\`call <id>\`, \`raw\`) : elles ne sont simplement pas listées dans le skill.`,
@@ -207,6 +214,188 @@ function applyChecklist(f) {
   for (const o of cat.operations) if (marks.has(o.id)) o.selected = marks.get(o.id);
   writeJson(join(dir, 'catalog.json'), cat);
   console.log(JSON.stringify({ selected: cat.operations.filter((o) => o.selected).length, total: cat.operations.length, unknownIds: unknown }));
+}
+
+// ------------------------------------------------------------------ questions (the ask-user skill)
+// The ask-user skill's command line, when that skill is installed beside this one (both are folders of one
+// skills folder); null otherwise, and the checklist is the way.
+function askUser() {
+  const ask = resolve(HERE, '..', '..', 'ask-user', 'scripts', 'ask.mjs');
+  return existsSync(ask) ? fwd(ask) : null;
+}
+// The option that, ticked alone, unticks a whole resource: an empty answer is no answer, and takes the recommendation,
+// which is this option for a resource nothing is proposed of.
+const NONE = '(aucune)';
+// One question per resource, in the catalog's order. Its id is read back by apply-answers, so it comes from
+// the catalog alone: ops-<resource>, or ops-<n> for a resource whose name an id cannot hold or whose id is taken.
+function questionGroups(ops) {
+  const taken = new Set();
+  return [...byResource(ops)].map(([resource, list], i) => {
+    let id = /^[A-Za-z0-9_-]+$/.test(resource) ? `ops-${resource}` : `ops-${i + 1}`;
+    for (let n = i + 1; taken.has(id); n++) id = `ops-${n}`;
+    taken.add(id);
+    return { id, resource, ops: list };
+  });
+}
+const isOpsQuestion = (q) => typeof q.id === 'string' && q.id.startsWith('ops-');
+const SECTION = 'Commandes à exposer';
+// The questions of a questions.json that `keep` retains; a file that is not a questionnaire is refused.
+function questionsOf(file, keep) {
+  let list;
+  try { list = readJson(file).questions; } catch { list = null; }
+  if (!Array.isArray(list)) die(`${fwd(file)} absent, illisible ou sans liste « questions » : le corriger, ou le supprimer et relancer questions ; rien n'a été écrit`);
+  return list.filter((q) => q !== null && typeof q === 'object' && keep(q));
+}
+function questions(f) {
+  const dir = resolve(f.dir || die('--dir requis'));
+  const tool = readJson(join(dir, 'tool.json'));
+  refuseOddIds(join(dir, 'catalog.json'));
+  const ops = readJson(join(dir, 'catalog.json')).operations;
+  if (!ops.length) die('catalog.json : aucune opération');
+  const seen = new Set(), twice = new Set();
+  for (const { id } of ops) (seen.has(id) ? twice : seen).add(id);
+  if (twice.size) die(`catalog.json : id en double (${[...twice].join(', ')}) ; les corriger, rien n'a été écrit`);
+  const file = join(dir, 'questions.json');
+  // Written again (the catalog was corrected), the file keeps the questions the agent added to it, after the commands'.
+  const added = existsSync(file) ? questionsOf(file, (q) => !isOpsQuestion(q) && !(q.type === 'section' && q.label === SECTION)) : [];
+  const groups = questionGroups(ops);
+  const proposed = ops.filter((o) => o.selected).length;
+  // A spec's texts on a page that renders Markdown: the method and path as code (no backtick can close it),
+  // the summary with no link (the page would make it one, to wherever the spec says).
+  const code = (s, max) => oneLine(s, max).replaceAll('`', '');
+  const list = groups.map((g) => {
+    const pre = g.ops.filter((o) => o.selected).map((o) => o.id);
+    const descriptions = {};
+    for (const o of g.ops) {
+      const where = [code(o.method), [].concat(o.paths || o.path || []).map((p) => code(p, 200)).join(' | ')].filter(Boolean).join(' ');
+      const text = [where && `\`${where}\``, oneLine(o.summary).replaceAll('](', '] (')].filter(Boolean).join(' — ');
+      if (text) descriptions[o.id] = text;
+    }
+    descriptions[NONE] = 'Aucune commande dédiée pour cette ressource.';
+    return { id: g.id, type: 'multi', label: `${oneLine(g.resource) || g.id} (${g.ops.length})`, options: [...g.ops.map((o) => o.id), NONE], descriptions, recommended: pre.length ? pre : [NONE] };
+  });
+  const spec = {
+    title: `${oneLine(tool.displayName) || 'Outil'} — choix des commandes`,
+    intro: ['Pour chaque ressource, cocher les opérations à exposer comme **commandes dédiées** du skill.', '',
+      '- La sélection recommandée de chaque ressource est proposée, en principe **déjà cochée** : il reste à la corriger. « Accepter » y revient ; une ressource laissée **sans réponse** la prend aussi.',
+      `- « ${NONE} », cochée seule, ne retient aucune opération de la ressource : c'est la recommandation quand rien n'est proposé.`,
+      '- Les opérations non retenues restent utilisables (`call <id>`, `raw`) : elles ne sont simplement pas listées dans le skill.',
+      '', `Opérations : ${ops.length} ; ressources : ${groups.length} ; proposées : ${proposed}.`].join('\n'),
+    questions: [{ type: 'section', label: SECTION }, ...list, ...added],
+  };
+  writeJson(file, spec);
+  console.log(JSON.stringify({ file: fwd(file), questions: list.length, operations: ops.length, proposed }));
+}
+// ask-user opens a questionnaire with no answer, on purpose; toolsmith's is a long list of boxes whose proposal
+// the user corrects rather than makes, so toolsmith ticks it itself: prefill brings the questionnaire to
+// questions.json (ask-user's own update), then sends each recommendation to its server by the route its page
+// saves through, at the address ask-user keeps of a running server.
+// prefilled.json remembers, for the one questionnaire of a work folder, the recommendation each question was last
+// brought to (shown) and the questions whose answer the user once changed or emptied (mine): an answer still as
+// shown follows the next proposal, the user's never does; and apply-answers can tell a questions.json the page
+// was not brought to.
+const PREFILLED = 'prefilled.json';
+const sameSet = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v) => b.includes(v));
+function prefilledOf(dir, id) {
+  const file = join(dir, PREFILLED);
+  if (!existsSync(file)) return null;
+  let rec;
+  try { rec = readJson(file); } catch { rec = null; }
+  const ok = rec !== null && typeof rec === 'object' && typeof rec.shown === 'object' && rec.shown !== null && !Array.isArray(rec.shown) && Array.isArray(rec.mine);
+  // Without it nothing tells the user's answers from the proposal: a questionnaire made again starts sound.
+  if (!ok) die(`${fwd(file)} illisible : le supprimer, puis refaire le questionnaire (\`ask new\`, prefill) ; rien n'a été fait`);
+  return id === undefined || rec.id === id ? rec : null;
+}
+async function prefill(f) {
+  const dir = resolve(typeof f.dir === 'string' ? f.dir : die('--dir requis'));
+  const id = typeof f.id === 'string' && /^[A-Za-z0-9_-]+$/.test(f.id) ? f.id : die('--id requis : l\'id du questionnaire, donné par `ask new`');
+  const ask = askUser() || die('skill ask-user absent : pas de questionnaire à préremplir');
+  const list = questionsOf(join(dir, 'questions.json'), isOpsQuestion);
+  for (const q of list) if (!Array.isArray(q.options) || !Array.isArray(q.recommended) || !q.recommended.length || !q.recommended.every((v) => q.options.includes(v))) die(`questions.json : ${q.id} sans recommandation parmi ses options ; relancer questions ; rien n'a été envoyé`);
+  const before = prefilledOf(dir, id) ?? { shown: {}, mine: [] };
+  const run = (...a) => spawnSync(process.execPath, [ask, ...a], { cwd: dir, encoding: 'utf8' });
+  // The page is brought to these questions first: an answer sent to other ones would be refused, or tick what the page does not list.
+  const updated = run('update', id, 'questions.json', '--no-open');
+  if (updated.status !== 0) die(`questionnaire ${id} non mis à jour (${oneLine(updated.stderr, 300) || 'ask update a échoué'}) ; rien n'a été envoyé`);
+  let url;
+  try { url = new URL(readJson(join(dir, '.questions', '.run', `${id}.json`)).url); } catch { die(`serveur du questionnaire ${id} introuvable ; rien n'a été envoyé`); }
+  // The address is read from a file: answers go to this machine alone, and nowhere a redirect would lead.
+  if (url.protocol !== 'http:' || !['127.0.0.1', 'localhost'].includes(url.hostname)) die(`serveur du questionnaire ${id} : adresse inattendue (${url.origin}) ; rien n'a été envoyé`);
+  const read = run('answers', id, '--json');
+  let answers;
+  try { answers = JSON.parse(read.stdout).answers; } catch { answers = null; }
+  if (read.status !== 0 || answers === null || typeof answers !== 'object') die(`réponses du questionnaire ${id} illisibles (${oneLine(read.stderr, 200) || 'sortie inattendue de ask answers'}) ; rien n'a été envoyé`);
+  const shown = {}, mine = new Set(before.mine), sent = [], kept = [];
+  let failure = null;
+  try {
+    for (const q of list) {
+      const a = answers[q.id] ?? {}, value = Array.isArray(a.value) && a.value.length ? a.value : null;
+      const last = Object.hasOwn(before.shown, q.id) ? before.shown[q.id] : null;
+      // Left as proposed: the value last sent, none on a question never sent to, or none because the update
+      // dropped a proposal the question no longer lists. Anything else is the user's, and stays so.
+      const dropped = value === null && Array.isArray(last) && !last.every((v) => q.options.includes(v));
+      if (!mine.has(q.id) && !(last ? sameSet(value, last) || dropped : value === null)) mine.add(q.id);
+      if (mine.has(q.id)) kept.push(q.id);
+      else if (!sameSet(value, q.recommended)) {
+        const answer = { value: q.recommended, ...(typeof a.comment === 'string' ? { comment: a.comment } : {}), ...(a.detail === true ? { detail: true } : {}) };
+        const res = await fetch(new URL('/answers', url), { method: 'PATCH', redirect: 'error', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: q.id, answer }), signal: AbortSignal.timeout(5000) });
+        const saved = res.ok ? await res.json().catch(() => null) : null;
+        // Only what the questionnaire's server says it holds counts as sent.
+        if (!sameSet(saved?.answer?.value, q.recommended)) throw new Error(`${q.id} refusée par le serveur (${res.status})`);
+        sent.push(q.id);
+      }
+      shown[q.id] = q.recommended;
+    }
+  } catch (e) {
+    failure = oneLine(e.message, 200);
+  }
+  // What was sent is remembered even when the rest failed: sent again unknown, it would pass for the user's.
+  writeJson(join(dir, PREFILLED), { id, shown: { ...before.shown, ...shown }, mine: [...mine] });
+  if (failure) die(`préremplissage interrompu (${failure}) ; relancer prefill avant d'ouvrir la page`);
+  console.log(JSON.stringify({ sent, kept }));
+}
+function applyAnswers(f) {
+  const dir = resolve(f.dir || die('--dir requis'));
+  refuseOddIds(join(dir, 'catalog.json'));
+  const cat = readJson(join(dir, 'catalog.json'));
+  const list = questionsOf(join(dir, 'questions.json'), isOpsQuestion);
+  const asked = new Map(list.map((q) => [q.id, q]));
+  if (asked.size !== list.length) die('questions.json : une question ops-… en double ; relancer questions ; rien n\'a été écrit');
+  if (process.stdin.isTTY) die('réponses attendues sur stdin : la sortie de `ask answers <id> --json`');
+  let got;
+  try { got = readJson(0); } catch (e) { die(`réponses illisibles (${e.message}) ; attendu : la sortie de \`ask answers <id> --json\``); }
+  const answers = got && typeof got.answers === 'object' && got.answers !== null && !Array.isArray(got.answers) ? got.answers : die('réponses : objet « answers » absent ; attendu : la sortie de `ask answers <id> --json`');
+  // An answer says the whole of its resource: what is ticked is kept, the rest is not. Without an answer the
+  // resource takes its question's recommendation, as the page says. A question whose recommendation is not the
+  // one prefill last ticked on the page (questions.json written again since) would apply a proposal the user
+  // was not shown, or hold the earlier one for their answer: nothing is written from it either. A resource
+  // questions.json does not ask about is left as it is. A question that no longer lists exactly its resource's operations, or that no
+  // resource answers to (the catalog changed since), could tick or untick another's, or lose what was ticked:
+  // nothing is written from it.
+  const told = prefilledOf(dir), shown = told?.shown, unanswered = [], untouched = [], notAsked = [], stale = [], behind = [], claimed = new Set();
+  for (const g of questionGroups(cat.operations)) {
+    const q = asked.get(g.id);
+    if (!q) { notAsked.push(g.id); continue; }
+    claimed.add(g.id);
+    const ids = new Set(g.ops.map((o) => o.id));
+    const within = (list) => Array.isArray(list) && list.every((v) => ids.has(v) || v === NONE);
+    const answer = answers[g.id] ?? {};
+    const value = typeof answer === 'object' && !Array.isArray(answer) ? answer.value ?? [] : null;
+    const options = Array.isArray(q.options) ? q.options.filter((v) => v !== NONE) : [];
+    if (options.length !== ids.size || new Set(options).size !== ids.size || !within(options) || !within(q.recommended ?? []) || !within(value)) { stale.push(g.id); continue; }
+    if (shown && !sameSet(shown[g.id], q.recommended)) { behind.push(g.id); continue; }
+    if (!value.length) unanswered.push(g.id);
+    else if (shown && sameSet(value, shown[g.id]) && !told.mine.includes(g.id)) untouched.push(g.id);
+    const ticked = new Set(value.length ? value : q.recommended);
+    for (const o of g.ops) o.selected = ticked.has(o.id);
+  }
+  stale.push(...[...asked.keys()].filter((id) => !claimed.has(id)));
+  if (stale.length) die(`${stale.join(', ')} : la question ou sa réponse ne correspond plus aux opérations d'une ressource (catalogue changé depuis le questionnaire) ; relancer questions, puis prefill ; rien n'a été écrit`);
+  if (behind.length) die(`${behind.join(', ')} : questions.json a changé depuis le préremplissage de la page ; relancer prefill, et redemander ; rien n'a été écrit`);
+  writeJson(join(dir, 'catalog.json'), cat);
+  // What ask-user set aside from the file, told as it is: an answer set aside leaves its question unanswered.
+  const dropped = Array.isArray(got.dropped) ? got.dropped.map((d) => oneLine(d, 200)) : [];
+  console.log(JSON.stringify({ selected: cat.operations.filter((o) => o.selected).length, total: cat.operations.length, unanswered, untouched, notAsked, dropped }));
 }
 
 // ------------------------------------------------------------------ check
@@ -312,7 +501,7 @@ function status(f) {
   const name = f.name || die('--name requis');
   if (!slugOk(name)) die('--name invalide');
   const L = locations(name, f.home);
-  console.log(JSON.stringify({ name, installed: describeInstalled(L.target), claudeLink: { path: fwd(L.link), state: linkState(L.link, L.target) } }, null, 2));
+  console.log(JSON.stringify({ name, installed: describeInstalled(L.target), claudeLink: { path: fwd(L.link), state: linkState(L.link, L.target) }, askUser: askUser() }, null, 2));
 }
 function renderSkillDir(target) {
   const md = join(target, 'SKILL.md');
@@ -329,8 +518,11 @@ function install(f) {
   if (f.mode !== undefined && !['update', 'complete', 'replace'].includes(f.mode)) die('--mode : update | complete | replace');
   if (!existsSync(join(src, 'tool.json')) || !existsSync(join(src, 'SKILL.md'))) die(`${fwd(src)} : tool.json / SKILL.md absents (dossier de travail toolsmith attendu)`);
   const L = locations(name, f.home);
-  // The checklist (catalog.md at the work folder's root) stays there; any other file is copied.
-  const notChecklist = (p) => resolve(p) !== resolve(src, 'catalog.md');
+  // What chose the commands stays at the work folder's root: the checklist (catalog.md), the questionnaire
+  // (questions.json), what was ticked on its page (prefilled.json) and the folder the ask-user skill keeps it
+  // in (.questions). Any other file is copied.
+  const CHOICE = ['catalog.md', 'questions.json', PREFILLED, '.questions'].map((n) => resolve(src, n));
+  const notChoice = (p) => !CHOICE.includes(resolve(p));
   const real = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
   const a = fwd(real(src)).toLowerCase() + '/', b = fwd(real(L.target)).toLowerCase() + '/';
   if (a.startsWith(b) || b.startsWith(a)) die("--dir et la cible d'installation se chevauchent : installer depuis un dossier de travail distinct");
@@ -357,7 +549,7 @@ function install(f) {
     report.backup = fwd(bk); report.mode = f.mode;
     if (f.mode === 'replace') {
       rmSync(L.target, { recursive: true, force: true });
-      cpSync(src, L.target, { recursive: true, filter: notChecklist });
+      cpSync(src, L.target, { recursive: true, filter: notChoice });
     } else if (staged.kind !== 'api' || existing.kind !== 'api') {
       // An official CLI: toolsmith only manages the usage skill.
       cpSync(join(src, 'SKILL.md'), join(L.target, 'SKILL.md'));
@@ -382,7 +574,7 @@ function install(f) {
     }
   } else {
     mkdirSync(dirname(L.target), { recursive: true });
-    cpSync(src, L.target, { recursive: true, filter: notChecklist });
+    cpSync(src, L.target, { recursive: true, filter: notChoice });
     report.mode = 'new';
   }
   renderSkillDir(L.target);
@@ -402,5 +594,5 @@ function install(f) {
 
 const [cmd, ...rest] = process.argv.slice(2);
 const f = args(rest);
-({ scaffold, 'import-openapi': importOpenapi, checklist, 'apply-checklist': applyChecklist, check, status, install }[cmd]
-  || (() => die('commande : scaffold | import-openapi | checklist | apply-checklist | check | status | install')))(f);
+({ scaffold, 'import-openapi': importOpenapi, checklist, 'apply-checklist': applyChecklist, questions, prefill, 'apply-answers': applyAnswers, check, status, install }[cmd]
+  || (() => die('commande : scaffold | import-openapi | checklist | apply-checklist | questions | prefill | apply-answers | check | status | install')))(f);

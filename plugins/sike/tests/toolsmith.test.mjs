@@ -1,7 +1,8 @@
 // toolsmith's scripts, end to end on a made-up API: the scaffold, the
-// catalog's import from OpenAPI, the checklist, the check, the
-// installation into a home folder of the test's own, and the CLI it makes.
-// Nothing reaches the network nor the person's home folder.
+// catalog's import from OpenAPI, the checklist, the questionnaire handed to
+// the ask-user skill's command line (and, for prefill, to its local server),
+// the check, the installation into a home folder of the test's own, and the
+// CLI it makes. Nothing leaves this machine nor reaches the person's home folder.
 
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
@@ -12,6 +13,10 @@ import path from 'node:path'
 import { after, before, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
+import { createQuiz, readQuiz, replaceData } from '../library/ask-user/scripts/lib/file.mjs'
+import { validateSpec } from '../library/ask-user/scripts/lib/schema.mjs'
+
+const ASK = fileURLToPath(new URL('../library/ask-user/scripts/ask.mjs', import.meta.url))
 const SKILL = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'library', 'toolsmith')
 const TOOLSMITH = path.join(SKILL, 'scripts', 'toolsmith.mjs')
 
@@ -49,8 +54,8 @@ before(() => {
 
 after(() => fs.rmSync(root, { recursive: true, force: true }))
 
-function node(script, args) {
-  const ran = spawnSync(process.execPath, [script, ...args], { cwd: root, env: ENV, encoding: 'utf8' })
+function node(script, args, options = {}) {
+  const ran = spawnSync(process.execPath, [script, ...args], { cwd: root, env: ENV, encoding: 'utf8', ...options })
   return { status: ran.status, stdout: ran.stdout, stderr: ran.stderr }
 }
 
@@ -107,6 +112,232 @@ test('the checklist chooses the commands', () => {
   assert.deepEqual(JSON.parse(ran.stdout), { selected: 2, total: 3, unknownIds: [] })
 })
 
+// What the person ticks on the page, written into the questionnaire's file as the server would, then read
+// by ask-user's own command line and handed to toolsmith: the two skills, end to end, without a server.
+function answer(folder, spec, answers) {
+  const quiz = createQuiz(spec, folder)
+  fs.writeFileSync(quiz.file, replaceData(fs.readFileSync(quiz.file, 'utf8'), { ...readQuiz(quiz.file), answers }))
+  const asked = node(ASK, ['answers', quiz.id, '--json'], { cwd: folder })
+  assert.equal(asked.status, 0, asked.stderr)
+  return node(TOOLSMITH, ['apply-answers', '--dir', folder], { input: asked.stdout })
+}
+
+test('the questionnaire chooses the commands, through the ask-user skill', () => {
+  const made = toolsmith('questions', '--dir', work)
+  assert.equal(made.status, 0, made.stderr)
+  const report = JSON.parse(made.stdout)
+  assert.deepEqual({ questions: report.questions, operations: report.operations, proposed: report.proposed }, { questions: 1, operations: 3, proposed: 2 })
+  const found = JSON.parse(toolsmith('status', '--name', 'demo', '--home', home).stdout).askUser
+  assert.equal(fs.realpathSync(found), fs.realpathSync(ASK), 'the ask-user skill beside this one is found')
+  const spec = JSON.parse(fs.readFileSync(path.join(work, 'questions.json'), 'utf8'))
+  assert.deepEqual(validateSpec(spec), [], 'ask-user accepts the questionnaire as it is')
+  const [section, tasks] = spec.questions
+  assert.equal(section.type, 'section')
+  assert.deepEqual(
+    { id: tasks.id, type: tasks.type, options: tasks.options, recommended: tasks.recommended },
+    { id: 'ops-tasks', type: 'multi', options: ['tasks.list', 'tasks.create', 'tasks.get', '(aucune)'], recommended: ['tasks.list', 'tasks.get'] },
+  )
+  assert.equal(tasks.descriptions['tasks.get'], '`GET /tasks/{id}` — Get a task')
+
+  // the agent's own questions ride along, and are left to the agent
+  spec.questions.push({ id: 'instance', type: 'single', label: 'Quelle instance ?', options: ['UE', 'US'] }, null)
+  const asked = { ...spec, questions: spec.questions.slice(0, -1) }
+  const ran = answer(work, asked, { 'ops-tasks': { value: ['tasks.create'] }, instance: { value: 'UE' } })
+  assert.equal(ran.status, 0, ran.stderr)
+  assert.deepEqual(JSON.parse(ran.stdout), { selected: 1, total: 3, unanswered: [], untouched: [], notAsked: [], dropped: [] })
+  const selected = () => JSON.parse(fs.readFileSync(path.join(work, 'catalog.json'), 'utf8')).operations.filter(operation => operation.selected).map(operation => operation.id)
+  assert.deepEqual(selected(), ['tasks.create'])
+
+  // no answer takes what the page recommends, whatever was chosen before; “(aucune)” unticks the resource
+  assert.deepEqual(JSON.parse(answer(work, asked, {}).stdout), { selected: 2, total: 3, unanswered: ['ops-tasks'], untouched: [], notAsked: [], dropped: [] })
+  assert.deepEqual(selected(), ['tasks.list', 'tasks.get'])
+  assert.deepEqual(JSON.parse(answer(work, asked, { 'ops-tasks': { value: ['(aucune)'] } }).stdout), { selected: 0, total: 3, unanswered: [], untouched: [], notAsked: [], dropped: [] })
+  // what is no answer is refused, an answer naming another operation than the resource's too
+  for (const input of ['', 'T — 1/1 traitées', '{"title":"T"}', '{"answers":[]}', '{"answers":{"ops-tasks":{"value":["tasks.list","users.me"]}}}', '{"answers":{"ops-tasks":["tasks.create"]}}']) {
+    const refused = node(TOOLSMITH, ['apply-answers', '--dir', work], { input })
+    assert.equal(refused.status, 1, input)
+    assert.deepEqual(selected(), [])
+  }
+  assert.deepEqual(JSON.parse(answer(work, asked, { 'ops-tasks': { value: ['tasks.list', 'tasks.get'] } }).stdout), { selected: 2, total: 3, unanswered: [], untouched: [], notAsked: [], dropped: [] })
+
+  // written again, the questionnaire keeps the agent's questions, after the commands', and nothing that is not one
+  fs.writeFileSync(path.join(work, 'questions.json'), JSON.stringify(spec))
+  assert.equal(toolsmith('questions', '--dir', work).status, 0)
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(work, 'questions.json'), 'utf8')).questions.map(question => question.id ?? question.type), ['section', 'ops-tasks', 'instance'])
+  // what prefill would have left there, for the installation to leave it too
+  fs.writeFileSync(path.join(work, 'prefilled.json'), '{"id":"x","shown":{},"mine":[]}')
+})
+
+test('the questionnaire holds a spec’s texts as texts, one question per resource', () => {
+  const folder = path.join(root, 'questions')
+  assert.equal(toolsmith('scaffold', '--name', 'questions', '--out', folder).status, 0)
+  const catalogJson = path.join(folder, 'catalog.json')
+  const catalog = JSON.parse(fs.readFileSync(catalogJson, 'utf8'))
+  const operations = [
+    { id: 'ops.get', resource: '2', method: 'GET', paths: ['/ops'], selected: false },
+    { id: 'things.list', resource: 'Mes choses', method: 'GET', paths: ['/things`', '/all'], summary: 'Voir [ici](https://example.com/x)\n- [x] autre', selected: true },
+    { id: 'things.delete', resource: 'Mes choses', method: 'DELETE', path: '/things/{id}', selected: false },
+    { id: 'users.me', method: 'GET', paths: ['/me'], selected: true },
+  ]
+  fs.writeFileSync(catalogJson, JSON.stringify({ ...catalog, operations }))
+  assert.equal(toolsmith('questions', '--dir', folder).status, 0)
+  const spec = JSON.parse(fs.readFileSync(path.join(folder, 'questions.json'), 'utf8'))
+  assert.deepEqual(validateSpec(spec), [])
+  const [, two, things, users] = spec.questions
+  // a name an id cannot hold takes its rank, or the next one free
+  assert.deepEqual([two.id, things.id, users.id], ['ops-2', 'ops-3', 'ops-users'])
+  assert.match(spec.intro, /Accepter/)
+  assert.equal(things.label, 'Mes choses (2)')
+  assert.equal(things.descriptions['things.list'], '`GET /things | /all` — Voir [ici] (https://example.com/x)')
+  assert.deepEqual(two.options, ['ops.get', '(aucune)'])
+  assert.deepEqual(two.recommended, ['(aucune)'], 'nothing proposed: none is what is recommended')
+  assert.deepEqual(things.recommended, ['things.list'])
+
+  const ran = answer(folder, spec, { 'ops-3': { value: ['things.delete'] }, 'ops-2': { value: ['ops.get'] } })
+  assert.deepEqual(JSON.parse(ran.stdout), { selected: 3, total: 4, unanswered: ['ops-users'], untouched: [], notAsked: [], dropped: [] })
+
+  // a resource the questionnaire does not ask about is left as it is
+  fs.writeFileSync(catalogJson, JSON.stringify({ ...catalog, operations: [...operations, { id: 'late.get', resource: 'late', method: 'GET', paths: ['/late'], selected: true }] }))
+  const later = node(TOOLSMITH, ['apply-answers', '--dir', folder], { input: '{"answers":{},"dropped":["x"]}' })
+  assert.deepEqual(JSON.parse(later.stdout), { selected: 3, total: 5, unanswered: ['ops-2', 'ops-3', 'ops-users'], untouched: [], notAsked: ['ops-late'], dropped: ['x'] })
+
+  // A catalog changed since the questionnaire: a question that no longer lists exactly its resource's operations
+  // (one added, one renamed, a resource gone so that the next took its rank), or that no resource answers to
+  // any more (a resource renamed), chooses nothing, answered or not.
+  const written = () => fs.readFileSync(catalogJson, 'utf8')
+  const changed = [
+    [...operations, { id: 'users.list', method: 'GET', paths: ['/users'], selected: false }],
+    operations.map(operation => (operation.id === 'users.me' ? { ...operation, id: 'users.self' } : operation)),
+    [{ id: 'other.get', resource: 'Autre nom', method: 'GET', paths: ['/other'], selected: false }, ...operations.slice(1)],
+    operations.map(operation => (operation.id === 'users.me' ? { ...operation, resource: 'people' } : operation)),
+  ]
+  for (const list of changed) {
+    fs.writeFileSync(catalogJson, JSON.stringify({ ...catalog, operations: list }))
+    const before = written()
+    for (const input of ['{"answers":{}}', '{"answers":{"ops-2":{"value":["(aucune)"]},"ops-users":{"value":["users.me"]}}}']) {
+      const stale = node(TOOLSMITH, ['apply-answers', '--dir', folder], { input })
+      assert.equal(stale.status, 1, input)
+      assert.match(stale.stderr, /ne correspond plus aux opérations d'une ressource/)
+      assert.equal(written(), before)
+    }
+  }
+  // nor does a questions.json that is not a questionnaire, or a recommendation that is not its resource's
+  fs.writeFileSync(catalogJson, JSON.stringify({ ...catalog, operations }))
+  const edited = change => JSON.stringify({ ...spec, questions: spec.questions.map(question => (question.id === 'ops-3' ? { ...question, ...change } : question)) })
+  for (const text of ['{', '{}', '{"questions":{}}', edited({ recommended: ['users.me'] }), edited({ options: ['things.list', 'things.list'] }), JSON.stringify({ ...spec, questions: [...spec.questions, spec.questions[1]] })]) {
+    fs.writeFileSync(path.join(folder, 'questions.json'), text)
+    const before = written()
+    const refused = node(TOOLSMITH, ['apply-answers', '--dir', folder], { input: '{"answers":{}}' })
+    assert.equal(refused.status, 1, text)
+    assert.doesNotMatch(refused.stderr, /\n\s+at /, 'an error told, not a stack')
+    assert.equal(written(), before)
+  }
+  fs.writeFileSync(path.join(folder, 'questions.json'), JSON.stringify(spec))
+
+  // an id given twice would be an option given twice
+  fs.writeFileSync(catalogJson, JSON.stringify({ ...catalog, operations: [...operations, operations[3]] }))
+  const refused = toolsmith('questions', '--dir', folder)
+  assert.equal(refused.status, 1)
+  assert.match(refused.stderr, /id en double \(users\.me\)/)
+
+  // nothing proposed at all: every resource recommends none, and an empty answer selects nothing
+  fs.writeFileSync(catalogJson, JSON.stringify({ ...catalog, operations: operations.map(operation => ({ ...operation, selected: false })) }))
+  assert.equal(toolsmith('questions', '--dir', folder).status, 0)
+  const none = JSON.parse(fs.readFileSync(path.join(folder, 'questions.json'), 'utf8'))
+  assert.deepEqual(none.questions.slice(1).map(question => question.recommended), [['(aucune)'], ['(aucune)'], ['(aucune)']])
+  const empty = node(TOOLSMITH, ['apply-answers', '--dir', folder], { input: '{"answers":{}}' })
+  assert.equal(JSON.parse(empty.stdout).selected, 0)
+})
+
+// ask-user opens a questionnaire unanswered; toolsmith ticks its proposal itself, through the questionnaire's server.
+// Nothing of what prefill leans on is an interface ask-user publishes (the file it keeps of a running server, the
+// route its page saves through, what `new` prints): this test runs the two skills' own command lines against a
+// real server, so that a change of ask-user that breaks toolsmith fails here.
+test('prefill ticks the proposal on the page, which follows the next one while the user leaves it', async () => {
+  const folder = path.join(root, 'prefill')
+  assert.equal(toolsmith('scaffold', '--name', 'prefill', '--out', folder).status, 0)
+  const catalogJson = path.join(folder, 'catalog.json')
+  const catalog = JSON.parse(fs.readFileSync(catalogJson, 'utf8'))
+  const operations = [
+    { id: 'a.list', resource: 'a', method: 'GET', paths: ['/a'], selected: true },
+    { id: 'a.get', resource: 'a', method: 'GET', paths: ['/a/{id}'], selected: false },
+    { id: 'b.list', resource: 'b', method: 'GET', paths: ['/b'], selected: false },
+    { id: 'c.list', resource: 'c', method: 'GET', paths: ['/c'], selected: true },
+  ]
+  // the agent's proposal, written into the catalog and then into the questionnaire
+  const propose = (ids, list = operations) => {
+    fs.writeFileSync(catalogJson, JSON.stringify({ ...catalog, operations: list.map(operation => ({ ...operation, selected: ids.includes(operation.id) })) }))
+    assert.equal(toolsmith('questions', '--dir', folder).status, 0)
+  }
+  const selected = () => JSON.parse(fs.readFileSync(catalogJson, 'utf8')).operations.filter(operation => operation.selected).map(operation => operation.id)
+  const here = (script, ...args) => node(script, args, { cwd: folder })
+  const prefill = () => toolsmith('prefill', '--dir', folder, '--id', id)
+  const values = () => Object.fromEntries(Object.entries(JSON.parse(here(ASK, 'answers', id, '--json').stdout).answers).map(([question, a]) => [question, a.value]))
+  const apply = () => node(TOOLSMITH, ['apply-answers', '--dir', folder], { input: here(ASK, 'answers', id, '--json').stdout })
+  propose(['a.list', 'c.list'])
+  const absent = toolsmith('prefill', '--dir', folder, '--id', 'absent')
+  assert.equal(absent.status, 1, 'no such questionnaire, nothing sent')
+  assert.ok(!fs.existsSync(path.join(folder, 'prefilled.json')))
+  const made = here(ASK, 'new', 'questions.json', '--no-open')
+  assert.equal(made.status, 0, made.stderr)
+  const id = made.stdout.match(/id : (\S+)/)[1]
+  const url = made.stdout.match(/url : (\S+)/)[1]
+  const patch = (question, answer) => fetch(new URL('/answers', url), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: question, answer }) })
+  try {
+    const first = prefill()
+    assert.deepEqual(JSON.parse(first.stdout), { sent: ['ops-a', 'ops-b', 'ops-c'], kept: [] }, first.stderr)
+    assert.deepEqual(JSON.parse(prefill().stdout), { sent: [], kept: [] }, 'sent once')
+    // what the page will show: the server holds the proposal as answers, and its file too
+    const state = await (await fetch(new URL('/state?rev=-1', url))).json()
+    assert.deepEqual(Object.fromEntries(Object.entries(state.answers).map(([question, a]) => [question, a.value])), { 'ops-a': ['a.list'], 'ops-b': ['(aucune)'], 'ops-c': ['c.list'] })
+    assert.deepEqual(readQuiz(path.join(folder, '.questions', id + '.html')).answers['ops-b'].value, ['(aucune)'])
+    assert.match(here(ASK, 'serve', id, '--no-open').stdout, /url : /, 'the page is then opened by ask-user itself')
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(folder, 'prefilled.json'), 'utf8')), { id, shown: { 'ops-a': ['a.list'], 'ops-b': ['(aucune)'], 'ops-c': ['c.list'] }, mine: [] })
+    // the page confirmed as it opened: the proposal, told as untouched
+    assert.deepEqual(JSON.parse(apply().stdout), { selected: 2, total: 4, unanswered: [], untouched: ['ops-a', 'ops-b', 'ops-c'], notAsked: [], dropped: [] })
+
+    // the user ticks b, comments a and empties c; the agent then corrects its proposal for a and c
+    assert.ok((await patch('ops-b', { value: ['b.list'] })).ok)
+    assert.ok((await patch('ops-a', { value: ['a.list'], comment: 'à voir' })).ok)
+    assert.ok((await patch('ops-c', null)).ok)
+    propose(['a.list', 'a.get'])
+    // a page not brought to the new proposal chooses nothing
+    const behind = apply()
+    assert.equal(behind.status, 1)
+    assert.match(behind.stderr, /ops-a, ops-c : questions\.json a changé depuis le préremplissage/)
+    assert.deepEqual(selected(), ['a.list', 'a.get'])
+    // prefill brings it there by itself: what was left as proposed follows, its comment kept; what the user changed or emptied stays
+    assert.deepEqual(JSON.parse(prefill().stdout), { sent: ['ops-a'], kept: ['ops-b', 'ops-c'] })
+    const answers = JSON.parse(here(ASK, 'answers', id, '--json').stdout).answers
+    assert.deepEqual(answers, { 'ops-a': { value: ['a.list', 'a.get'], comment: 'à voir' }, 'ops-b': { value: ['b.list'] }, 'ops-c': { value: null } })
+    assert.deepEqual(JSON.parse(apply().stdout), { selected: 3, total: 4, unanswered: ['ops-c'], untouched: ['ops-a'], notAsked: [], dropped: [] })
+    assert.deepEqual(selected(), ['a.list', 'a.get', 'b.list'])
+
+    // the user's answer stays theirs, even once a proposal came to say the same
+    propose(['a.list', 'a.get', 'b.list'])
+    assert.deepEqual(JSON.parse(prefill().stdout), { sent: [], kept: ['ops-b', 'ops-c'] })
+    propose(['a.list', 'a.get'])
+    assert.deepEqual(JSON.parse(prefill().stdout), { sent: [], kept: ['ops-b', 'ops-c'] })
+    assert.deepEqual(values()['ops-b'], ['b.list'])
+    assert.deepEqual(JSON.parse(apply().stdout).untouched, ['ops-a'])
+
+    // an operation gone from the catalog: the page no longer lists it, and the proposal the update dropped with it is ticked anew
+    propose(['a.list'], operations.filter(operation => operation.id !== 'a.get'))
+    assert.deepEqual(JSON.parse(prefill().stdout), { sent: ['ops-a'], kept: ['ops-b', 'ops-c'] })
+    assert.deepEqual(values(), { 'ops-a': ['a.list'], 'ops-b': ['b.list'], 'ops-c': null })
+    assert.deepEqual(JSON.parse(apply().stdout), { selected: 2, total: 3, unanswered: ['ops-c'], untouched: ['ops-a'], notAsked: [], dropped: [] })
+
+    // a record that cannot be read is not guessed again
+    fs.writeFileSync(path.join(folder, 'prefilled.json'), '{"id":1}')
+    for (const refused of [prefill(), apply()]) {
+      assert.equal(refused.status, 1)
+      assert.match(refused.stderr, /prefilled\.json illisible/)
+    }
+  } finally {
+    here(ASK, 'stop', id)
+  }
+})
+
 test('a finished skill passes the check', () => {
   const skillMd = path.join(work, 'SKILL.md')
   const filled = fs
@@ -155,6 +386,8 @@ test('the installation goes into the given home, with a link for Claude Code', (
   const installed = path.join(home, '.agents', 'skills', 'demo')
   assert.ok(fs.existsSync(path.join(installed, 'scripts', 'cli.mjs')))
   assert.ok(!fs.existsSync(path.join(installed, 'catalog.md')), 'the checklist stays in the work folder')
+  assert.ok(fs.existsSync(path.join(work, '.questions')) && fs.existsSync(path.join(work, 'questions.json')))
+  assert.ok(!fs.existsSync(path.join(installed, '.questions')) && !fs.existsSync(path.join(installed, 'questions.json')) && !fs.existsSync(path.join(installed, 'prefilled.json')), 'the questionnaire too')
   assert.ok(fs.existsSync(path.join(installed, 'references', 'api-catalog.md')), 'any other file is copied')
   assert.equal(fs.realpathSync(path.join(home, '.claude', 'skills', 'demo')), fs.realpathSync(installed))
   assert.notEqual(JSON.parse(toolsmith('status', '--name', 'demo', '--home', home).stdout).installed, null)
@@ -632,6 +865,9 @@ test('nothing is written from a catalog holding an id that is not resource.actio
       const written = JSON.stringify({ ...catalog, operations })
       fs.writeFileSync(catalogJson, written)
       fs.rmSync(checklist, { force: true })
+      const asked = toolsmith('questions', '--dir', folder)
+      assert.equal(asked.status, 1, JSON.stringify(id))
+      assert.equal(fs.existsSync(path.join(folder, 'questions.json')), false)
       const listed = toolsmith('checklist', '--dir', folder)
       assert.equal(listed.status, 1, JSON.stringify(id))
       assert.match(listed.stderr, /1 opération\(s\) dont l'id n'est pas ressource\.action/)
