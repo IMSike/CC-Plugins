@@ -1,4 +1,4 @@
-// The answers' text summary, one line per question or form field.
+// The answers' text summary, one line per question or form field, and the same answers as data.
 import { emptyValue, hasValue, isMarker, isTreated, isVisible, scaleBounds } from './answers.mjs'
 
 // What the summary prints comes from the file, which may come back edited: nothing in it starts a
@@ -45,7 +45,8 @@ function formatValue(q, a) {
   return parts.join(', ')
 }
 
-// filePath(entry) → the path to print for an attachment.
+// filePath(entry) → the path to print for an attachment; by default the one the file stores.
+const storedPath = f => f.path || f.name
 function line(id, q, a, labels, filePath) {
   const head = labels ? `${id} (${q.label})` : id
   const bits = []
@@ -57,11 +58,34 @@ function line(id, q, a, labels, filePath) {
   return `${head} → ${bits.length ? bits.join(' ') : '(sans réponse)'}`
 }
 
-export function summarize(data, { labels = false, filePath = f => f.path || f.name } = {}) {
+// The questions that are shown (a condition may hide one), and the answers.
+function shown(data) {
   const all = data.questions.filter(q => !isMarker(q))
   const byId = new Map(all.map(q => [q.id, q]))
   const answers = data.answers || {}
-  const qs = all.filter(q => isVisible(q, answers, byId))
+  return { all, answers, qs: all.filter(q => isVisible(q, answers, byId)) }
+}
+
+// The same answers for a script to read (`answers --json`): the visible questions alone, by id, each
+// { value, other?, files?, detail?, comment? }; value is null without an answer, and a form's value holds
+// { value, other? } per field.
+export function structured(data, { filePath = storedPath } = {}) {
+  const { answers, qs } = shown(data)
+  const part = a => ({ value: emptyValue(a?.value) ? null : a.value, ...(typeof a?.other === 'string' && a.other.trim() ? { other: a.other } : {}) })
+  const out = {}
+  for (const q of qs) {
+    const a = answers[q.id]
+    const entry = q.type === 'form' ? { value: Object.fromEntries(q.fields.map(f => [f.id, part(a?.value?.[f.id])])) } : part(a)
+    if (a?.files?.length) entry.files = a.files.map(filePath)
+    if (a?.detail) entry.detail = true
+    if (a?.comment && a.comment.trim()) entry.comment = a.comment
+    out[q.id] = entry
+  }
+  return out
+}
+
+export function summarize(data, { labels = false, filePath = storedPath } = {}) {
+  const { all, answers, qs } = shown(data)
   const hidden = all.length - qs.length
   const treated = qs.filter(q => isTreated(q, answers[q.id])).length
   const out = [`${data.title} — ${treated}/${qs.length} traitées${hidden ? ` (${hidden} masquée${hidden > 1 ? 's' : ''} par condition)` : ''}`]

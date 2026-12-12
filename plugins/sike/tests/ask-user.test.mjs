@@ -16,7 +16,7 @@ import { checkAnswer, isVisible } from '../library/ask-user/scripts/lib/answers.
 import { MAX_FILE, createQuiz, freeName, parseHtml, readQuiz, replaceData, safeName, slugify, writeAtomic } from '../library/ask-user/scripts/lib/file.mjs'
 import { soundQuiz } from '../library/ask-user/scripts/lib/intake.mjs'
 import { validateSpec } from '../library/ask-user/scripts/lib/schema.mjs'
-import { summarize } from '../library/ask-user/scripts/lib/summary.mjs'
+import { structured, summarize } from '../library/ask-user/scripts/lib/summary.mjs'
 import { applyUpdate, formatReport } from '../library/ask-user/scripts/lib/update.mjs'
 
 const ASK = fileURLToPath(new URL('../library/ask-user/scripts/ask.mjs', import.meta.url))
@@ -114,6 +114,32 @@ test('a questionnaire is created, escaped, read again, and a second one gets a s
   writeAtomic(a.file, replaceData(html, data))
   assert.equal(readQuiz(a.file).answers.db.value, 'SQLite')
   fs.rmSync(dir, { recursive: true, force: true })
+})
+
+test('the answers as JSON, for a script', () => {
+  const data = {
+    title: 'T',
+    questions: [...SPEC.questions, { id: 'why', type: 'text', label: 'Pourquoi ?', showIf: { id: 'ok', equals: true } }],
+    answers: {
+      db: { other: 'MariaDB', comment: 'imposé', at: 'x' },
+      fmt: { value: ['CSV', 'PDF'] },
+      ok: { value: false },
+      txt: { detail: true, files: [{ name: 'a.png', size: 1, path: 'q.files/txt/a.png' }] },
+      perf: { value: { cache: { value: true } } },
+      why: { value: 'masquée' },
+    },
+  }
+  assert.deepEqual(structured(data), {
+    db: { value: null, other: 'MariaDB', comment: 'imposé' },
+    fmt: { value: ['CSV', 'PDF'] },
+    ok: { value: false },
+    txt: { value: null, files: ['q.files/txt/a.png'], detail: true },
+    n: { value: null },
+    d: { value: null },
+    sc: { value: null },
+    rk: { value: null },
+    perf: { value: { lat: { value: null }, cache: { value: true } } },
+  })
 })
 
 test('the answers’ summary', () => {
@@ -380,6 +406,9 @@ describe('the command line and its server', () => {
     assert.equal(state.answers.db.value, 'SQLite')
     assert.equal((await (await fetch(new URL(`/state?rev=${state.rev}`, url))).json()).answers, undefined)
     assert.match(ask(['answers', 'test-ete']).out, /db → SQLite \/\/ « ok »/)
+    const json = JSON.parse(ask(['answers', 'test-ete', '--json']).out)
+    assert.deepEqual(json.answers.db, { value: 'SQLite', comment: 'ok' })
+    assert.deepEqual(json.dropped, [])
     assert.match(ask(['list']).out, /test-ete — 1\/9 traitées — serveur actif/)
     assert.equal(fs.readFileSync(path.join(dir, '.questions', '.gitignore'), 'utf8'), '*\n')
     const st = await (await fetch(new URL('/status', url))).json()

@@ -80,7 +80,7 @@ Conseils : une question = une décision ; mettre le contexte utile dans `help` p
 |---|---|
 | `new [spec.json] [--no-open]` | crée `.questions/<id>.html`, démarre le serveur, ouvre le navigateur si besoin |
 | `update <id> [spec.json] [--no-open]` | remplace les questions ; garde les réponses encore valides, affiche ajoutées / modifiées / supprimées / réponses retirées |
-| `answers <id> [--labels]` | résumé des réponses (`--labels` ajoute les libellés) |
+| `answers <id> [--labels \| --json]` | résumé des réponses (`--labels` ajoute les libellés ; `--json` : les mêmes réponses en JSON, à passer à un script, pas à lire soi-même) |
 | `stop <id>` | arrête le serveur |
 | `serve <id> [--no-open]` | redémarre le serveur d'un questionnaire existant |
 | `list` | questionnaires, avancement, serveur actif ou non |

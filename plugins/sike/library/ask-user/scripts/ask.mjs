@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The ask-user skill's command line. Short plain-text output, meant for an agent.
+// The ask-user skill's command line. Short plain-text output, meant for an agent; `answers --json` is for a script.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -9,14 +9,14 @@ import { validateSpec } from './lib/schema.mjs'
 import { createQuiz, liveRun, logFile, questionsDir, readQuiz, readRun, replaceData, resolveQuiz, runFile, writeAtomic } from './lib/file.mjs'
 import { soundQuiz } from './lib/intake.mjs'
 import { applyUpdate, formatReport } from './lib/update.mjs'
-import { oneLine, summarize } from './lib/summary.mjs'
+import { oneLine, structured, summarize } from './lib/summary.mjs'
 import { isMarker, isTreated, isVisible } from './lib/answers.mjs'
 
 const SELF = fileURLToPath(import.meta.url)
 const USAGE = `Usage : node ask.mjs <commande>
   new [spec.json] [--no-open]          crée un questionnaire (JSON sur stdin ou fichier), démarre le serveur
   update <id> [spec.json] [--no-open]  remplace les questions (JSON complet), garde les réponses compatibles
-  answers <id> [--labels]              affiche les réponses
+  answers <id> [--labels | --json]     affiche les réponses (--json : pour un script)
   stop <id>                            arrête le serveur
   serve <id> [--no-open]               (re)démarre le serveur d'un questionnaire
   list                                 liste les questionnaires de .questions/
@@ -179,6 +179,7 @@ async function main(argv) {
           .relative(process.cwd(), path.resolve(path.dirname(file), f.path || f.name))
           .split(path.sep)
           .join('/')
+      if (flags.has('--json')) return JSON.stringify({ answers: structured(data, { filePath }), dropped })
       return [summarize(data, { labels: flags.has('--labels'), filePath }), ...dropped.map(message => `[écarté] ${message}`)].join('\n')
     }
     case 'stop': {
