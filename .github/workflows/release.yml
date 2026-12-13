@@ -1,6 +1,7 @@
 name: Version
 
-# Tags each push to main with a semantic version and publishes a GitHub release (no changelog).
+# Tags each push to main with a semantic version and publishes a GitHub release (no changelog),
+# once the Plugins workflow (validate.yml) has passed on that push: a push whose tests fail gets no version.
 # - first run: v0.0.0
 # - a feat commit since the last tag: minor (0.X.0)
 # - any other commit: patch (0.0.X)
@@ -8,7 +9,9 @@ name: Version
 # See CONTRIBUTING.md.
 
 on:
-  push:
+  workflow_run:
+    workflows: [Plugins]
+    types: [completed]
     branches: [main]
   workflow_dispatch:
     inputs:
@@ -28,10 +31,19 @@ concurrency:
 jobs:
   version:
     runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main'
+    # Of the Plugins runs, only a passed one of a push to main counts: a pull request from a fork's own
+    # main branch has the same branch name, and is not a push.
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main')
+    env:
+      # The commit the tests ran on; a workflow_run's own github.sha is main's latest commit, tested or not.
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ env.SHA }}
           fetch-depth: 0
 
       - name: Compute version
@@ -50,6 +62,10 @@ jobs:
             elif [ -z "$subjects" ]; then
               echo "No commit since $last: nothing to release."
               exit 0
+            elif [ -n "$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --contains HEAD)" ]; then
+              # The tests of a later push ended first: its version holds this commit.
+              echo "A later version already holds this commit: nothing to release."
+              exit 0
             elif printf '%s\n' "$subjects" | grep -Eq '^feat(\([^)]*\))?!?: '; then
               next="v$major.$((minor + 1)).0"
             else
@@ -64,4 +80,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           NEXT: ${{ steps.version.outputs.next }}
-        run: gh release create "$NEXT" --target "$GITHUB_SHA" --title "$NEXT" --notes "Version $NEXT."
+        run: gh release create "$NEXT" --target "$SHA" --title "$NEXT" --notes "Version $NEXT."

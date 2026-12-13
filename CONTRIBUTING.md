@@ -66,7 +66,7 @@ Messages are checked by the `.githooks/commit-msg` hook and by the [Commit messa
 
 ## Versions
 
-Each push to `main` (direct or merged pull request) is tagged and released by the [Version](.github/workflows/release.yml) workflow, following [semantic versioning](https://semver.org):
+Each push to `main` (direct or merged pull request) is tagged and released by the [Version](.github/workflows/release.yml) workflow once the [Plugins](.github/workflows/validate.yml) workflow has passed on it (a push whose tests fail gets no version, until the workflow is run again and passes), following [semantic versioning](https://semver.org):
 
 | Commits since the last version | Bump |
 |---|---|

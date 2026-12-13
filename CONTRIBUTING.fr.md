@@ -66,7 +66,7 @@ Les messages sont vérifiés par le hook `.githooks/commit-msg` et par le workfl
 
 ## Versions
 
-Chaque push sur `main` (direct ou pull request fusionnée) est étiqueté et publié par le workflow [Version](.github/workflows/release.yml), selon le [versionnage sémantique](https://semver.org/lang/fr/) :
+Chaque push sur `main` (direct ou pull request fusionnée) est étiqueté et publié par le workflow [Version](.github/workflows/release.yml) une fois que le workflow [Plugins](.github/workflows/validate.yml) a réussi sur ce push (un push dont les tests échouent n'a pas de version, tant que le workflow n'est pas relancé avec succès), selon le [versionnage sémantique](https://semver.org/lang/fr/) :
 
 | Commits depuis la dernière version | Incrément |
 |---|---|
