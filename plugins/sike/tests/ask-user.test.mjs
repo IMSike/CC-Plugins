@@ -3,7 +3,8 @@
 // Run with `node --test "plugins/sike/tests/*.test.mjs"`.
 
 import assert from 'node:assert/strict'
-import { execFile, execFileSync } from 'node:child_process'
+import { execFile, execFileSync, spawn } from 'node:child_process'
+import { once } from 'node:events'
 import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
@@ -447,6 +448,17 @@ describe('the command line and its server', () => {
     const large = ask(['update', 'test-ete', '--no-open'], JSON.stringify({ ...spec, intro: 'x'.repeat(1024 * 1024) }))
     assert.equal(large.code, 0, 'questions of 1 MB go through a running server as they do without one')
     assert.equal(ask(['update', 'test-ete', '--no-open'], JSON.stringify(spec)).code, 0)
+  })
+
+  // On Linux and macOS, a pipe read before its writer has written fails when the command has made it non-blocking.
+  test('questions that come late on the pipe are waited for', async () => {
+    const child = spawn(process.execPath, [ASK, 'update', 'test-ete', '--no-open'], { cwd: dir, stdio: ['pipe', 'ignore', 'pipe'] })
+    let err = ''
+    child.stderr.on('data', chunk => (err += chunk))
+    setTimeout(() => child.stdin.end('{"title":"x","questions":[]}'), 500)
+    const [code] = await once(child, 'close')
+    assert.match(err, /Questionnaire refusé/)
+    assert.equal(code, 1)
   })
 
   test('a foreign Host is refused (DNS rebinding)', async () => {

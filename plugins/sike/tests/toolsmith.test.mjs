@@ -6,6 +6,7 @@
 
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
 import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
@@ -168,7 +169,7 @@ test('the questionnaire chooses the commands, through the ask-user skill', () =>
   fs.writeFileSync(path.join(work, 'prefilled.json'), '{"id":"x","shown":{},"mine":[]}')
 })
 
-test('the questionnaire holds a spec’s texts as texts, one question per resource', () => {
+test('the questionnaire holds a spec’s texts as texts, one question per resource', async () => {
   const folder = path.join(root, 'questions')
   assert.equal(toolsmith('scaffold', '--name', 'questions', '--out', folder).status, 0)
   const catalogJson = path.join(folder, 'catalog.json')
@@ -200,6 +201,17 @@ test('the questionnaire holds a spec’s texts as texts, one question per resour
   fs.writeFileSync(catalogJson, JSON.stringify({ ...catalog, operations: [...operations, { id: 'late.get', resource: 'late', method: 'GET', paths: ['/late'], selected: true }] }))
   const later = node(TOOLSMITH, ['apply-answers', '--dir', folder], { input: '{"answers":{},"dropped":["x"]}' })
   assert.deepEqual(JSON.parse(later.stdout), { selected: 3, total: 5, unanswered: ['ops-2', 'ops-3', 'ops-users'], untouched: [], notAsked: ['ops-late'], dropped: ['x'] })
+
+  // answers that come late on the pipe are waited for: on Linux and macOS, a pipe read before its writer has
+  // written fails when the command has made it non-blocking
+  const slow = spawn(process.execPath, [TOOLSMITH, 'apply-answers', '--dir', folder], { cwd: root, env: ENV, stdio: ['pipe', 'pipe', 'pipe'] })
+  let slowOut = ''
+  let slowErr = ''
+  slow.stdout.on('data', chunk => (slowOut += chunk))
+  slow.stderr.on('data', chunk => (slowErr += chunk))
+  setTimeout(() => slow.stdin.end('{"answers":{},"dropped":["x"]}'), 500)
+  await once(slow, 'close')
+  assert.deepEqual(JSON.parse(slowOut || '{}'), JSON.parse(later.stdout), slowErr)
 
   // A catalog changed since the questionnaire: a question that no longer lists exactly its resource's operations
   // (one added, one renamed, a resource gone so that the next took its rank), or that no resource answers to

@@ -19,6 +19,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir, platform } from 'node:os';
 import { spawnSync } from 'node:child_process';
+import { isatty } from 'node:tty';
 import { frontmatterOf, frontmatterProblems, frontmatterValues } from './frontmatter.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -361,7 +362,9 @@ function applyAnswers(f) {
   const list = questionsOf(join(dir, 'questions.json'), isOpsQuestion);
   const asked = new Map(list.map((q) => [q.id, q]));
   if (asked.size !== list.length) die('questions.json : une question ops-… en double ; relancer questions ; rien n\'a été écrit');
-  if (process.stdin.isTTY) die('réponses attendues sur stdin : la sortie de `ask answers <id> --json`');
+  // Asked of the descriptor, never of process.stdin: reading that property makes a pipe non-blocking, and
+  // the read below then fails (EAGAIN) whenever `ask answers` has not written everything yet.
+  if (isatty(0)) die('réponses attendues sur stdin : la sortie de `ask answers <id> --json`');
   let got;
   try { got = readJson(0); } catch (e) { die(`réponses illisibles (${e.message}) ; attendu : la sortie de \`ask answers <id> --json\``); }
   const answers = got && typeof got.answers === 'object' && got.answers !== null && !Array.isArray(got.answers) ? got.answers : die('réponses : objet « answers » absent ; attendu : la sortie de `ask answers <id> --json`');

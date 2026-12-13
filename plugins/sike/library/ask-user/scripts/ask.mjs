@@ -3,6 +3,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import tty from 'node:tty'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { validateSpec } from './lib/schema.mjs'
@@ -34,7 +35,9 @@ function fail(msg, code) {
 }
 
 function readStdin() {
-  if (process.stdin.isTTY) throw new UsageError('fournir le JSON sur stdin ou en argument')
+  // Asked of the descriptor, never of process.stdin: reading that property makes a pipe non-blocking, and
+  // the read below then fails (EAGAIN) whenever the writer has not written everything yet.
+  if (tty.isatty(0)) throw new UsageError('fournir le JSON sur stdin ou en argument')
   return fs.readFileSync(0, 'utf8')
 }
 
